@@ -457,6 +457,7 @@ export default function CreateEventPage() {
     limit: number;
     featuredUsed: number;
     featuredLimit: number;
+    aiAssistedCreation: boolean;
   };
   const [eventUsage, setEventUsage] =
     useState<MonthlyEventUsage | null>(null);
@@ -490,7 +491,8 @@ export default function CreateEventPage() {
           Package (
             packageName,
             eventMonthPostCount,
-            featuredPosts
+            featuredPosts,
+            aiAssistedCreation
           )
         `)
         .eq("userID", userID)
@@ -530,8 +532,18 @@ export default function CreateEventPage() {
       featuredUsed: featuredEvents.count,
       featuredLimit: packageData.featuredPosts ?? 0,
       limit: packageData.eventMonthPostCount,
+      aiAssistedCreation: packageData.aiAssistedCreation === true
     });
   }, []);
+  // --------------------------------------------------
+  // AI Event Creation State
+  // --------------------------------------------------
+  const [aiDescription, setAiDescription] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState("");
+  const [showAI, setShowAI] = useState(false);
+
+  const canUseAI = eventUsage?.aiAssistedCreation === true;
   // --------------------------------------------------
   // Load User, Categories, and Existing Draft
   // --------------------------------------------------
@@ -665,6 +677,77 @@ export default function CreateEventPage() {
   // --------------------------------------------------
   // Save Draft, Publish, or Update
   // --------------------------------------------------
+  async function handleGenerateEvent() {
+    if (!canUseAI || aiGenerating || limitReached) return;
+
+    setAiError("");
+
+    if (!aiDescription.trim()) {
+      setAiError("Please enter an event description.");
+      return;
+    }
+
+    setAiGenerating(true);
+
+    try {
+      const { data: { session } } =
+        await eventClient().auth.getSession();
+
+      if (!session) {
+        throw new Error("You must be logged in.");
+      }
+
+      const response = await fetch("/api/events/generate", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          description: aiDescription.trim(),
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Unable to generate event.");
+      }
+
+      setTitle(data.eventTitle);
+      setDescription(data.eventDescription);
+      setLocation(data.eventLocation ?? "");
+      setCost(data.eventCost?.toString() ?? "");
+      
+      // Populate start date and time
+      if (data.eventStartTime) {
+        setStartTime(
+          fromISOString(data.eventStartTime.replace(/Z$|[+-]\d{2}:\d{2}$/, ""))
+        );
+      }
+
+      if (data.eventEndTime) {
+        setEndTime(
+          fromISOString(data.eventEndTime.replace(/Z$|[+-]\d{2}:\d{2}$/, ""))
+        );
+      }
+      body: JSON.stringify({
+        description: aiDescription.trim(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      }),
+
+      setShowAI(false);
+
+    } catch (error) {
+      setAiError(
+        error instanceof Error
+          ? error.message
+          : "Unable to generate event."
+      );
+    } finally {
+      setAiGenerating(false);
+    }
+  }
   async function handleSave(
     action: "drafted" | "publicActive"
   ) {
@@ -1026,18 +1109,54 @@ export default function CreateEventPage() {
         <div className={styles.topRow}>
           <div>
             <p className={styles.eyebrow}>EVENT MANAGEMENT</p>
+
             <h1 className={styles.title}>
               {isEditMode ? "Edit Event" : "Create an Event"}
             </h1>
+
             <p className={styles.subtitle}>
               {isEditMode
                 ? "Update your draft event details and save your changes."
                 : "Fill in your event details, then save a draft or publish your event."}
             </p>
           </div>
-          <Link href={eventDetailsHref} className={styles.backLink}>
-            {isEditMode ? "Back to Event" : "Back to My Events"}
-          </Link>
+
+          <div className={styles.headerActions}>
+            {!isEditMode && (
+              <button
+                type="button"
+                className={styles.aiButton}
+                disabled={
+                  saving ||
+                  aiGenerating ||
+                  !eventUsage ||
+                  (canUseAI && limitReached)
+                }
+                onClick={() => {
+                  if (!canUseAI) {
+                    router.push("/packages");
+                    return;
+                  }
+
+                  setShowAI((previous) => !previous);
+                }}
+              >
+                <span>✦</span>
+                {showAI && canUseAI ? "Close AI Creator" : "Create with AI"}
+
+                {eventUsage && !canUseAI && (
+                  <span className={styles.aiBadge}>PRO</span>
+                )}
+              </button>
+            )}
+
+            <Link
+              href={eventDetailsHref}
+              className={styles.backLink}
+            >
+              {isEditMode ? "Back to Event" : "Back to My Events"}
+            </Link>
+          </div>
         </div>
         {/* Allowance goes AFTER topRow */}
         {!isEditMode && eventUsage && (
@@ -1091,6 +1210,81 @@ export default function CreateEventPage() {
             )}
           </div>
         )}  
+        {!isEditMode && showAI && canUseAI && (
+          <div className={styles.aiPanel}>
+            <div className={styles.aiPanelHeader}>
+              <div>
+                <h2 className={styles.aiTitle}>
+                  ✦ AI Event Creator
+                </h2>
+
+                <p className={styles.helpText}>
+                  Describe your event and let AI fill in the details.
+                </p>
+              </div>
+
+              <button
+                type="button"
+                className={styles.aiCloseButton}
+                disabled={aiGenerating}
+                onClick={() => setShowAI(false)}
+                aria-label="Close AI creator"
+              >
+                x
+              </button>
+            </div>
+
+            <div className={styles.field}>
+              <label
+                htmlFor="aiDescription"
+                className={styles.label}
+              >
+                Describe your event
+              </label>
+
+              <textarea
+                id="aiDescription"
+                className={styles.textarea}
+                value={aiDescription}
+                onChange={(e) => setAiDescription(e.target.value)}
+                placeholder="Describe your event, including its location, date, time, and cost..."
+                maxLength={2000}
+                rows={5}
+                disabled={aiGenerating}
+              />
+
+              <p className={styles.helpText}>
+                {aiDescription.length}/2000 characters
+              </p>
+            </div>
+
+            {aiError && (
+              <p role="alert" className={styles.error}>
+                {aiError}
+              </p>
+            )}
+
+            <div className={styles.aiPanelFooter}>
+              <p className={styles.helpText}>
+                Review generated details before publishing.
+              </p>
+
+              <button
+                type="button"
+                className={styles.aiButton}
+                onClick={() => void handleGenerateEvent()}
+                disabled={
+                  aiGenerating ||
+                  saving ||
+                  limitReached ||
+                  !aiDescription.trim()
+                }
+              >
+                {aiGenerating ? "Generating..." : "✦ Generate Event"}
+              </button>
+            </div>
+          </div>
+        )}
         {/* ----------------------------------------
             Event Form Fields
         ---------------------------------------- */}
