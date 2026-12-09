@@ -682,26 +682,6 @@ export default function ProfilePage() {
                 <span />
               </button>
             </div>
-
-            <div className="account-color-setting">
-              <strong>Active Accent Color</strong>
-
-              <div className="account-colors">
-                {accentColors.map((color) => (
-                  <button
-                    key={color}
-                    type="button"
-                    className="account-color"
-                    style={{ backgroundColor: color }}
-                    aria-label={`Select ${color} accent`}
-                    aria-pressed={accentColor === color}
-                    onClick={() => setAccentColor(color)}
-                  >
-                    {accentColor === color ? "✓" : ""}
-                  </button>
-                ))}
-              </div>
-            </div>
           </section>
         </div>
 
