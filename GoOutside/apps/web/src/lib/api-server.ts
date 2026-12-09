@@ -1,19 +1,56 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from './supabase/server';
+import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 
-// Reuses the project's cookie-aware Supabase SSR client; queries respect RLS.
-export async function db() {
+// Extract bearer token from mobile API requests.
+function getBearerToken(req?: NextRequest): string | undefined {
+  const authorization = req?.headers.get("authorization");
+
+  return authorization?.match(/^Bearer\s+(\S+)$/i)?.[1];
+}
+
+// Supports both mobile bearer tokens and web session cookies.
+export async function db(req?: NextRequest) {
+  const token = getBearerToken(req);
+
+  if (token) {
+    return createSupabaseClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+      {
+        global: {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        },
+        auth: {
+          persistSession: false,
+          autoRefreshToken: false,
+          detectSessionInUrl: false,
+        },
+      }
+    );
+  }
+
+  // Existing cookie-aware web authentication.
   return createClient();
 }
+
+export async function identity(req: NextRequest): Promise<string | null> {
+  const token = getBearerToken(req);
+  const client = await db(req);
+
+  const { data, error } = token
+    ? await client.auth.getUser(token)
+    : await client.auth.getUser();
+
+  return error ? null : (data.user?.id ?? null);
+}
+
 export const jsonError = (message: string, status = 400) =>
   NextResponse.json({ error: message }, { status });
 
-// Authentication is based on the existing Supabase cookie session.
-export async function identity(_req: NextRequest): Promise<string | null> {
-  const client = await db();
-  const { data, error } = await client.auth.getUser();
-  return error ? null : (data.user?.id ?? null);
-}
+
 export async function bodyObject(req: NextRequest): Promise<Record<string, unknown> | null> {
   try {
     const value: unknown = await req.json();

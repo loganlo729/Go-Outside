@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
       return jsonError("Unauthorized", 401);
     }
 
-    const client = await db();
+    const client = await db(req);
 
     // Retrieve subscription permissions
     const { data: subscription, error } = await client
