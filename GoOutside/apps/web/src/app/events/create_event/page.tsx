@@ -678,7 +678,12 @@ export default function CreateEventPage() {
   // Save Draft, Publish, or Update
   // --------------------------------------------------
   async function handleGenerateEvent() {
-    if (!canUseAI || aiGenerating || limitReached) return;
+    if (!canUseAI || aiGenerating || limitReached || saving) return;
+
+    if (!categories.length) {
+      setAiError("Event categories are unavailable. Reload the form and try again.");
+      return;
+    }
 
     setAiError("");
 
@@ -705,6 +710,11 @@ export default function CreateEventPage() {
         },
         body: JSON.stringify({
           description: aiDescription.trim(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+          categories: categories.map(({ categoryID, categoryName }) => ({
+            categoryID,
+            categoryName,
+          })),
         }),
       });
 
@@ -713,6 +723,19 @@ export default function CreateEventPage() {
       if (!response.ok) {
         throw new Error(data.error || "Unable to generate event.");
       }
+
+      // Accept only a category that exists in the loaded category list.
+      const generatedCategory = categories.find(
+        (category) => category.categoryID === data.categoryID
+      ) ?? categories.find(
+        (category) => typeof data.categoryName === "string" &&
+          category.categoryName.trim().toLowerCase() ===
+            data.categoryName.trim().toLowerCase()
+      );
+
+      setCategoryID(generatedCategory?.categoryID ?? "");
+      setCategoryError(generatedCategory ? "" :
+        "AI did not return a valid category. Please select one manually.");
 
       setTitle(data.eventTitle);
       setDescription(data.eventDescription);
@@ -731,10 +754,6 @@ export default function CreateEventPage() {
           fromISOString(data.eventEndTime.replace(/Z$|[+-]\d{2}:\d{2}$/, ""))
         );
       }
-      body: JSON.stringify({
-        description: aiDescription.trim(),
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }),
 
       setShowAI(false);
 
