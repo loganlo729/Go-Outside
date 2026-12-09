@@ -680,11 +680,6 @@ export default function CreateEventPage() {
   async function handleGenerateEvent() {
     if (!canUseAI || aiGenerating || limitReached || saving) return;
 
-    if (!categories.length) {
-      setAiError("Event categories are unavailable. Reload the form and try again.");
-      return;
-    }
-
     setAiError("");
 
     if (!aiDescription.trim()) {
@@ -711,10 +706,6 @@ export default function CreateEventPage() {
         body: JSON.stringify({
           description: aiDescription.trim(),
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-          categories: categories.map(({ categoryID, categoryName }) => ({
-            categoryID,
-            categoryName,
-          })),
         }),
       });
 
@@ -724,18 +715,23 @@ export default function CreateEventPage() {
         throw new Error(data.error || "Unable to generate event.");
       }
 
-      // Accept only a category that exists in the loaded category list.
-      const generatedCategory = categories.find(
+      // The API selects a mandatory category ID from Supabase.
+      // Refresh the dropdown in case categories changed since loading.
+      const currentCategories = await getEventCategories();
+      setCategories(currentCategories);
+
+      const generatedCategory = currentCategories.find(
         (category) => category.categoryID === data.categoryID
-      ) ?? categories.find(
-        (category) => typeof data.categoryName === "string" &&
-          category.categoryName.trim().toLowerCase() ===
-            data.categoryName.trim().toLowerCase()
       );
 
-      setCategoryID(generatedCategory?.categoryID ?? "");
-      setCategoryError(generatedCategory ? "" :
-        "AI did not return a valid category. Please select one manually.");
+      if (!generatedCategory) {
+        throw new Error(
+          "The generated category is no longer available. Please generate the event again."
+        );
+      }
+
+      setCategoryID(generatedCategory.categoryID);
+      setCategoryError("");
 
       setTitle(data.eventTitle);
       setDescription(data.eventDescription);

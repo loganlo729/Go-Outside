@@ -10,16 +10,6 @@ import {
   failSafe,
 } from "../../../../lib/api-server";
 
-const EventSchema = z.object({
-  eventTitle: z.string(),
-  eventDescription: z.string(),
-  eventLocation: z.string().nullable(),
-  eventStartTime: z.string().nullable(),
-  eventEndTime: z.string().nullable(),
-  eventCost: z.number().nullable(),
-  categoryName: z.string().nullable(),
-});
-
 export async function POST(req: NextRequest) {
   return failSafe(async () => {
     const userID = await identity(req);
@@ -30,7 +20,10 @@ export async function POST(req: NextRequest) {
 
     const client = await db(req);
 
-    // Retrieve subscription permissions
+    // --------------------------------------------------
+    // Retrieve Subscription Permissions
+    // --------------------------------------------------
+
     const { data: subscription, error } = await client
       .from("UserPackage")
       .select("Package(aiAssistedCreation)")
@@ -53,7 +46,10 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validate user input
+    // --------------------------------------------------
+    // Validate User Input
+    // --------------------------------------------------
+
     const input = await bodyObject(req);
     const description = input?.description;
 
@@ -65,21 +61,96 @@ export async function POST(req: NextRequest) {
       return jsonError("Invalid event description.", 400);
     }
 
-    const openai = new OpenAI();
+    // --------------------------------------------------
+    // Retrieve Existing Event Categories
+    // --------------------------------------------------
 
-    // Ensure timezone is consistent and valid, defaulting to UTC if not provided or invalid
+    const {
+      data: categories,
+      error: categoryError,
+    } = await client
+      .from("Category")
+      .select("categoryID, categoryName")
+      .order("categoryName", { ascending: true });
 
-    const timezone =
+    if (categoryError) {
+      return jsonError(
+        "Unable to retrieve event categories.",
+        500
+      );
+    }
+
+    if (!categories || categories.length === 0) {
+      return jsonError(
+        "No event categories are available.",
+        500
+      );
+    }
+
+    // --------------------------------------------------
+    // Build Allowed Category IDs
+    // --------------------------------------------------
+
+    const categoryIDs = categories.map(
+      (category) => category.categoryID
+    );
+
+    const allowedCategoryIDs = categoryIDs as [
+      string,
+      ...string[]
+    ];
+
+    const categoryList = categories
+      .map(
+        (category) =>
+          `- ${category.categoryName}: ${category.categoryID}`
+      )
+      .join("\n");
+
+    // --------------------------------------------------
+    // Structured Event Schema
+    // --------------------------------------------------
+
+    const EventSchema = z.object({
+      eventTitle: z.string(),
+      eventDescription: z.string(),
+      eventLocation: z.string().nullable(),
+      eventStartTime: z.string().nullable(),
+      eventEndTime: z.string().nullable(),
+      eventCost: z.number().nullable(),
+
+      // Must be exactly one existing category ID.
+      categoryID: z.enum(allowedCategoryIDs),
+    });
+
+    // --------------------------------------------------
+    // Validate Timezone
+    // --------------------------------------------------
+
+    let timezone =
       typeof input?.timezone === "string"
         ? input.timezone
         : "UTC";
 
+    try {
+      new Intl.DateTimeFormat("en-US", {
+        timeZone: timezone,
+      });
+    } catch {
+      timezone = "UTC";
+    }
+
     const currentDate = new Date().toISOString();
 
-    // Generate structured event data
+    const openai = new OpenAI();
+
+    // --------------------------------------------------
+    // Generate Structured Event Data
+    // --------------------------------------------------
 
     const response = await openai.responses.parse({
       model: process.env.OPENAI_MODEL!,
+
       instructions: `
         Convert the user's description into an event listing.
 
@@ -102,19 +173,81 @@ export async function POST(req: NextRequest) {
         Assume the same start and end date unless otherwise specified.
 
         Do not invent missing information.
-        Return null for missing or ambiguous values.
+        Return null for missing or ambiguous nullable event fields.
+
+        CATEGORY SELECTION:
+
+        The following are the only available event categories.
+        Each category is listed with its corresponding database ID.
+
+        ${categoryList}
+
+        You MUST select exactly one of these existing categories.
+
+        Select the category that best matches the event's
+        primary purpose, activities, and intended audience.
+
+        If multiple categories are appropriate, select the
+        single most relevant category.
+
+        If no category is a perfect match, select the closest
+        available category.
+
+        Return the selected category's exact database ID
+        in the categoryID field.
+
+        Never invent a category name or category ID.
+        Never return multiple categories.
+        Never return null or an empty categoryID.
+
+        Category selection is mandatory, even when the
+        event description is ambiguous.
       `,
-      input: description,
+
+      input: description.trim(),
+
       max_output_tokens: 1500,
+
       text: {
         format: zodTextFormat(EventSchema, "event"),
       },
     });
 
+    // --------------------------------------------------
+    // Validate Generated Event
+    // --------------------------------------------------
+
     if (!response.output_parsed) {
       return jsonError("Unable to generate event.", 502);
     }
 
-    return NextResponse.json(response.output_parsed);
+    const generatedEvent = response.output_parsed;
+
+    // --------------------------------------------------
+    // Verify Selected Category
+    // --------------------------------------------------
+
+    const selectedCategory = categories.find(
+      (category) =>
+        category.categoryID === generatedEvent.categoryID
+    );
+
+    if (!selectedCategory) {
+      return jsonError(
+        "AI returned an invalid event category.",
+        502
+      );
+    }
+
+    // --------------------------------------------------
+    // Return Generated Event
+    // --------------------------------------------------
+
+    return NextResponse.json({
+      ...generatedEvent,
+
+      categoryID: selectedCategory.categoryID,
+      categoryName: selectedCategory.categoryName,
+    });
   });
 }
