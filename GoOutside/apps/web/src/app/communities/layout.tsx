@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { Suspense, type ReactNode } from "react";
 
 // Navigation
 import CommunitiesNav from "../../components/communities/CommunitiesNav";
@@ -14,7 +14,10 @@ export default function CommunitiesLayout({
 }) {
   return (
     <>
-      <CommunitiesNav />
+      <Suspense fallback={null}>
+        <CommunitiesNav />
+      </Suspense>
+
       {children}
     </>
   );

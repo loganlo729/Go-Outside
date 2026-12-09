@@ -82,12 +82,8 @@ export default function ProfilePage() {
   const [avatarPath, setAvatarPath] = useState<string | null>(null);
   const [bannerPath, setBannerPath] = useState<string | null>(null);
 
-  const [packages, setPackages] = useState<Package[]>([]);
   const [activePackage, setActivePackage] = useState<Package | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
-  const [changingPlan, setChangingPlan] = useState(false);
-  const [selectedPackageID, setSelectedPackageID] = useState("");
-  const [switchingPlan, setSwitchingPlan] = useState(false);
   const [subscriptionError, setSubscriptionError] = useState("");
 
   const [original, setOriginal] = useState({
@@ -125,7 +121,6 @@ export default function ProfilePage() {
       if (packagesError) throw packagesError;
 
       const availablePackages = (packageRows ?? []) as Package[];
-      setPackages(availablePackages);
 
       const { data: subscription, error: subscriptionError } =
         await supabase
@@ -146,7 +141,6 @@ export default function ProfilePage() {
         ) ?? null;
 
       setActivePackage(currentPackage);
-      setSelectedPackageID(currentPackage?.packageID ?? "");
     } catch (err) {
       console.error("Subscription loading error:", err);
 
@@ -363,43 +357,43 @@ export default function ProfilePage() {
     }
   }
 
-  async function handleSwitchPackage() {
-    if (!user || !selectedPackageID || switchingPlan) return;
+  // async function handleSwitchPackage() {
+  //   if (!user || !selectedPackageID || switchingPlan) return;
 
-    if (selectedPackageID === activePackage?.packageID) {
-      setChangingPlan(false);
-      return;
-    }
+  //   if (selectedPackageID === activePackage?.packageID) {
+  //     setChangingPlan(false);
+  //     return;
+  //   }
 
-    setSwitchingPlan(true);
-    setSubscriptionError("");
-    setSuccess("");
+  //   setSwitchingPlan(true);
+  //   setSubscriptionError("");
+  //   setSuccess("");
 
-    try {
-      const supabase = getSupabaseClient();
+  //   try {
+  //     const supabase = getSupabaseClient();
 
-      const { error } = await supabase.rpc("switch_user_package", {
-        target_package_id: selectedPackageID,
-      });
+  //     const { error } = await supabase.rpc("switch_user_package", {
+  //       target_package_id: selectedPackageID,
+  //     });
 
-      if (error) throw error;
+  //     if (error) throw error;
 
-      await loadSubscription(user.id);
+  //     await loadSubscription(user.id);
 
-      setChangingPlan(false);
-      setSuccess("Your subscription plan has been updated successfully.");
-    } catch (err) {
-      console.error("Package switch failed:", err);
+  //     setChangingPlan(false);
+  //     setSuccess("Your subscription plan has been updated successfully.");
+  //   } catch (err) {
+  //     console.error("Package switch failed:", err);
 
-      setSubscriptionError(
-        err instanceof Error
-          ? err.message
-          : "Unable to change subscription."
-      );
-    } finally {
-      setSwitchingPlan(false);
-    }
-  }
+  //     setSubscriptionError(
+  //       err instanceof Error
+  //         ? err.message
+  //         : "Unable to change subscription."
+  //     );
+  //   } finally {
+  //     setSwitchingPlan(false);
+  //   }
+  // }
 
   async function handleLogout() {
     setError("");
@@ -790,89 +784,14 @@ export default function ProfilePage() {
                   </div>
                 </div>
 
-                {!changingPlan ? (
-                  <div className="account-plan-actions">
-                    <button
-                      type="button"
-                      className="account-btn primary"
-                      onClick={() => setChangingPlan(true)}
-                    >
-                      Change Plan
-                    </button>
-                  </div>
-                ) : (
-                  <div className="subscription-selector">
-                    <h3>Choose a Package</h3>
-                    <p>
-                      Select a package to update your membership.
-                      No payment is required for this demonstration.
-                    </p>
-
-                    <div className="subscription-options">
-                      {packages.map((pkg) => (
-                        <label
-                          key={pkg.packageID}
-                          className={`subscription-option ${
-                            selectedPackageID === pkg.packageID
-                              ? "selected"
-                              : ""
-                          }`}
-                        >
-                          <input
-                            type="radio"
-                            name="subscriptionPackage"
-                            value={pkg.packageID}
-                            checked={selectedPackageID === pkg.packageID}
-                            onChange={() => setSelectedPackageID(pkg.packageID)}
-                          />
-
-                          <div>
-                            <strong>{pkg.packageName}</strong>
-                            <small>
-                              {pkg.eventMonthPostCount} events/month
-                              {" • "}
-                              {pkg.featuredPosts} featured posts
-                            </small>
-                          </div>
-
-                          {pkg.packageID === activePackage.packageID && (
-                            <span className="account-badge current">
-                              Current
-                            </span>
-                          )}
-                        </label>
-                      ))}
-                    </div>
-
-                    <div className="account-plan-actions">
-                      <button
-                        type="button"
-                        className="account-btn primary"
-                        onClick={handleSwitchPackage}
-                        disabled={
-                          switchingPlan ||
-                          !selectedPackageID ||
-                          selectedPackageID === activePackage.packageID
-                        }
-                      >
-                        {switchingPlan ? "Updating..." : "Confirm Plan"}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="account-btn outline"
-                        disabled={switchingPlan}
-                        onClick={() => {
-                          setChangingPlan(false);
-                          setSelectedPackageID(activePackage.packageID);
-                          setSubscriptionError("");
-                        }}
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                )}
+                <div className="account-plan-actions">
+                  <Link
+                    href="/packages"
+                    className="account-btn primary"
+                  >
+                    Manage Subscription
+                  </Link>
+                </div>
               </>
             ) : (
               <p>

@@ -1,6 +1,7 @@
 
 import React, {
   useEffect,
+  useCallback,
   useState,
 } from "react";
 
@@ -31,6 +32,7 @@ import * as ImagePicker from "expo-image-picker";
 import {
   useLocalSearchParams,
   useRouter,
+  useFocusEffect,
 } from "expo-router";
 
 import EventImageCropper from "../../../src/components/events/EventImageCropper";
@@ -80,12 +82,13 @@ type MonthlyEventUsage = {
     featuredUsed: number;
     featuredLimit: number;
   resetsAt: string;
+  aiAssistedCreation: boolean;
 };
 
 async function getMonthlyEventUsage(userID: string): Promise<MonthlyEventUsage> {
   const { data: subscription, error: subscriptionError } = await supabase
     .from("UserPackage")
-    .select("packageID, Package(packageName, eventMonthPostCount, featuredPosts)")
+    .select("packageID, Package(packageName, eventMonthPostCount, featuredPosts, aiAssistedCreation)")
     .eq("userID", userID)
     .eq("active", true)
     .single();
@@ -124,6 +127,7 @@ async function getMonthlyEventUsage(userID: string): Promise<MonthlyEventUsage> 
       featuredLimit: packageData.featuredPosts ?? 0,
     limit: packageData.eventMonthPostCount,
     resetsAt: nextMonth.toISOString(),
+    aiAssistedCreation: packageData.aiAssistedCreation === true,
   };
 }
 
@@ -330,6 +334,58 @@ export default function CreateEventScreen() {
   const [eventUsage, setEventUsage] = useState<MonthlyEventUsage | null>(null);
   const [usageError, setUsageError] = useState("");
   const [usageLoading, setUsageLoading] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiDescription, setAiDescription] = useState("");
+  const [aiGenerating, setAiGenerating] = useState(false);
+  const [aiError, setAiError] = useState("");
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    void (async () => {
+      try {
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return;
+        const usage = await getMonthlyEventUsage(user.id);
+        if (active) { setEventUsage(usage); setUsageError(""); }
+      } catch (err) {
+        if (active) { setEventUsage(null); setUsageError(err instanceof Error ? err.message : "Unable to verify subscription."); }
+      }
+    })();
+    return () => { active = false; };
+  }, []));
+
+  async function generateEvent() {
+    if (aiGenerating || saving || !eventUsage?.aiAssistedCreation) return;
+    if (!aiDescription.trim()) { setAiError("Describe your event first."); return; }
+    setAiGenerating(true);
+    setAiError("");
+    try {
+      const base = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, "");
+      if (!base) throw new Error("EXPO_PUBLIC_API_URL is not configured.");
+      const { data: { session }, error } = await supabase.auth.getSession();
+      if (error || !session) throw new Error("Sign in to continue.");
+      const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const response = await fetch(`${base}/api/events/generate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.access_token}` },
+        body: JSON.stringify({ description: aiDescription.trim(), timeZone, timezone: timeZone, localDate: localDate() }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.message || "Unable to generate event.");
+      if (typeof data.eventTitle === "string") setTitle(data.eventTitle.slice(0, MAX_TITLE));
+      if (typeof data.eventDescription === "string") setDescription(data.eventDescription.slice(0, MAX_DESCRIPTION));
+      if (typeof data.eventLocation === "string") setLocation(data.eventLocation);
+      if (typeof data.eventCost === "number" && Number.isFinite(data.eventCost) && data.eventCost >= 0) setCost(String(data.eventCost));
+      const category = categories.find(c => c.categoryID === data.categoryID || (typeof data.categoryName === "string" && c.categoryName.toLowerCase() === data.categoryName.trim().toLowerCase()));
+      if (category) setCategoryID(category.categoryID);
+      // Offset-bearing timestamps represent instants; offset-free values represent local wall time.
+      if (typeof data.eventStartTime === "string") setStart(fromISO(data.eventStartTime));
+      if (typeof data.eventEndTime === "string") setEnd(fromISO(data.eventEndTime));
+      setAiOpen(false);
+    } catch (err) {
+      setAiError(err instanceof Error ? err.message : "Unable to generate event.");
+    } finally { setAiGenerating(false); }
+  }
 
   const limitReached = eventUsage !== null && eventUsage.used >= eventUsage.limit;
   const creationBlocked = usageLoading || !eventUsage || limitReached;
@@ -793,7 +849,7 @@ export default function CreateEventScreen() {
     status: "drafted" | "publicActive"
   ) {
     if (
-      saving ||
+      saving || aiGenerating ||
       photoToCrop ||
       (isEditMode && !editLoaded)
     ) {
@@ -1042,7 +1098,7 @@ export default function CreateEventScreen() {
           style={styles.primary}
           onPress={() =>
             router.push(
-              "/Login_Sign_Up/login"
+              "/login_sign_up/login"
             )
           }
         >
@@ -1155,6 +1211,25 @@ export default function CreateEventScreen() {
             )}
           </View>
         )}
+
+        <Pressable style={styles.primary} disabled={saving || aiGenerating} onPress={() => {
+          if (!eventUsage) { setAiError("Unable to verify your subscription."); return; }
+          if (!eventUsage.aiAssistedCreation) { router.push("/packages"); return; }
+          setAiOpen(value => !value);
+        }}>
+          <Text style={styles.primaryText}>✦ Create with AI{eventUsage && !eventUsage.aiAssistedCreation ? " · Upgrade" : ""}</Text>
+        </Pressable>
+        {aiOpen && eventUsage?.aiAssistedCreation && (
+          <View style={styles.aiCard}>
+            <Text style={styles.label}>Describe your event</Text>
+            <TextInput style={[styles.input, { minHeight: 100, textAlignVertical: "top" }]} multiline maxLength={2000} value={aiDescription} onChangeText={setAiDescription} editable={!aiGenerating} placeholder="A hiking meetup next Saturday at 10 AM..." />
+            <Text>AI fills the form. Review all details before saving.</Text>
+            <Pressable style={styles.primary} disabled={aiGenerating || saving} onPress={() => void generateEvent()}>
+              <Text style={styles.primaryText}>{aiGenerating ? "Generating..." : "Generate Event"}</Text>
+            </Pressable>
+          </View>
+        )}
+        {!!aiError && <Text style={styles.error}>{aiError}</Text>}
 
         {/* Title */}
 
@@ -1573,7 +1648,7 @@ export default function CreateEventScreen() {
                 styles.half,
               ]}
               disabled={
-                saving || !!photoToCrop
+                saving || aiGenerating || !!photoToCrop
               }
               onPress={() =>
                 void save("drafted")
@@ -1594,7 +1669,7 @@ export default function CreateEventScreen() {
                   creationBlocked && styles.disabledSaveButton,
                 ]}
                 disabled={
-                  saving || !!photoToCrop || creationBlocked
+                  saving || aiGenerating || !!photoToCrop || creationBlocked
                 }
                 onPress={() =>
                   void save("drafted")
@@ -1614,7 +1689,7 @@ export default function CreateEventScreen() {
                   creationBlocked && styles.disabledSaveButton,
                 ]}
                 disabled={
-                  saving || !!photoToCrop || creationBlocked
+                  saving || aiGenerating || !!photoToCrop || creationBlocked
                 }
                 onPress={() =>
                   void save("publicActive")
@@ -1631,13 +1706,14 @@ export default function CreateEventScreen() {
         </View>
 
         <Pressable
-          disabled={saving}
+          style={styles.primary}
+          disabled={saving || aiGenerating}
           onPress={() =>
             router.replace(returnPath)
           }
         >
-          <Text style={styles.cancel}>
-            Cancel
+          <Text style={styles.primaryText}>
+            Back to My Events
           </Text>
         </Pressable>
       </ScrollView>
@@ -1666,6 +1742,7 @@ export default function CreateEventScreen() {
 // --------------------------------------------------
 
 const styles = StyleSheet.create({
+  aiCard: { padding: 14, borderRadius: 12, backgroundColor: "#eef4ed", gap: 10 },
   allowanceCard: {
     backgroundColor: "#F7FAF7",
     borderColor: "#DCE7DF",

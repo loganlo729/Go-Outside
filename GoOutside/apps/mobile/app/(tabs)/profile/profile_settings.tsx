@@ -1,6 +1,6 @@
 
-import { useEffect, useState } from "react";
-import { useRouter } from "expo-router";
+import { useEffect, useState, useCallback } from "react";
+import { useRouter, useFocusEffect } from "expo-router";
 import {
   ActivityIndicator,
   Alert,
@@ -127,13 +127,9 @@ export default function ProfileScreen() {
   const [originalStateCode, setOriginalStateCode] = useState("");
   const [originalLocationId, setOriginalLocationId] = useState<number | null>(null);
 
-  const [availablePackages, setAvailablePackages] = useState<SubscriptionPackage[]>([]);
   const [activePackage, setActivePackage] = useState<SubscriptionPackage | null>(null);
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
   const [subscriptionError, setSubscriptionError] = useState("");
-  const [changingPlan, setChangingPlan] = useState(false);
-  const [selectedPackageID, setSelectedPackageID] = useState("");
-  const [switchingPlan, setSwitchingPlan] = useState(false);
 
 
   useEffect(() => {
@@ -271,15 +267,12 @@ export default function ProfileScreen() {
   }, []);
 
   // Separate from the profile fetch so subscription errors do not block profile editing.
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     let cancelled = false;
     const userID = user?.id;
 
     if (!userID) {
-      setAvailablePackages([]);
       setActivePackage(null);
-      setSelectedPackageID("");
-      setChangingPlan(false);
       setSubscriptionError("");
       setSubscriptionLoading(false);
       return;
@@ -306,9 +299,7 @@ export default function ProfileScreen() {
         const plans = (packagesResult.data ?? []) as SubscriptionPackage[];
         const subscription = subscriptionResult.data as ActiveSubscription | null;
         const current = plans.find((p) => p.packageID === subscription?.packageID) ?? null;
-        setAvailablePackages(plans);
         setActivePackage(current);
-        setSelectedPackageID(current?.packageID ?? "");
       } catch (err) {
         if (!cancelled) {
           setSubscriptionError(
@@ -324,48 +315,7 @@ export default function ProfileScreen() {
 
     void fetchSubscription();
     return () => { cancelled = true; };
-  }, [user?.id]);
-
-  async function handleSwitchPackage() {
-    if (!user || switchingPlan || !selectedPackageID) return;
-    if (selectedPackageID === activePackage?.packageID) {
-      setChangingPlan(false);
-      return;
-    }
-
-    setSwitchingPlan(true);
-    setSubscriptionError("");
-    setSuccess("");
-    try {
-      const { error: switchError } = await supabase.rpc("switch_user_package", {
-        target_package_id: selectedPackageID,
-      });
-      if (switchError) throw switchError;
-
-      // Reload authoritative values rather than assuming the RPC changed the plan.
-      const { data: subscription, error: readError } = await supabase
-        .from("UserPackage")
-        .select("packageID")
-        .eq("userID", user.id)
-        .eq("active", true)
-        .single();
-      if (readError) throw readError;
-
-      const current = availablePackages.find((p) => p.packageID === subscription.packageID) ?? null;
-      setActivePackage(current);
-      setSelectedPackageID(current?.packageID ?? "");
-      setChangingPlan(false);
-      setSuccess("Your subscription plan has been updated.");
-    } catch (err) {
-      setSubscriptionError(
-        err && typeof err === "object" && "message" in err
-          ? String(err.message)
-          : "Unable to change subscription."
-      );
-    } finally {
-      setSwitchingPlan(false);
-    }
-  }
+  }, [user?.id]));
 
   function updateField(
     field: keyof ProfileForm,
@@ -829,79 +779,15 @@ export default function ProfileScreen() {
                 <SubscriptionFeature label="Community creation" value={activePackage.communityCreationAccess} />
               </View>
 
-              {!changingPlan ? (
-                <View style={styles.subscriptionActions}>
-                  <Pressable
-                    style={[styles.subscriptionButton, { backgroundColor: accentColor }]}
-                    onPress={() => setChangingPlan(true)}
-                  >
-                    <Text style={styles.primaryButtonText}>Change Plan</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <View style={styles.subscriptionSelector}>
-                  <Text style={styles.strong}>Choose a Package</Text>
-                  <Text style={styles.smallText}>
-                    This is a demonstration. No payment is required.
-                  </Text>
-
-                  {availablePackages.map((pkg) => {
-                    const selected = selectedPackageID === pkg.packageID;
-                    const isCurrent = activePackage.packageID === pkg.packageID;
-                    return (
-                      <Pressable
-                        key={pkg.packageID}
-                        accessibilityRole="radio"
-                        accessibilityState={{ selected, disabled: switchingPlan }}
-                        onPress={() => setSelectedPackageID(pkg.packageID)}
-                        disabled={switchingPlan}
-                        style={[styles.packageOption, selected && styles.packageOptionSelected]}
-                      >
-                        <View style={[styles.radioOuter, selected && { borderColor: accentColor }]}>
-                          {selected ? <View style={[styles.radioInner, { backgroundColor: accentColor }]} /> : null}
-                        </View>
-                        <View style={styles.flex}>
-                          <Text style={styles.strong}>{pkg.packageName}</Text>
-                          <Text style={styles.smallText}>
-                            {pkg.eventMonthPostCount} events/month · {pkg.featuredPosts} featured/month
-                          </Text>
-                        </View>
-                        {isCurrent ? <Text style={styles.currentBadgeText}>Current</Text> : null}
-                      </Pressable>
-                    );
-                  })}
-
-                  <View style={styles.subscriptionActions}>
-                    <Pressable
-                      style={[styles.subscriptionButton, { backgroundColor: accentColor },
-                        (switchingPlan || selectedPackageID === activePackage.packageID) && styles.disabled]}
-                      disabled={switchingPlan || !selectedPackageID || selectedPackageID === activePackage.packageID}
-                      onPress={() => void handleSwitchPackage()}
-                    >
-                      <Text style={styles.primaryButtonText}>
-                        {switchingPlan ? "Updating..." : "Confirm Plan"}
-                      </Text>
-                    </Pressable>
-                    <Pressable
-                      style={[styles.subscriptionButton, styles.cancelPlanButton]}
-                      disabled={switchingPlan}
-                      onPress={() => {
-                        setChangingPlan(false);
-                        setSelectedPackageID(activePackage.packageID);
-                        setSubscriptionError("");
-                      }}
-                    >
-                      <Text style={styles.outlineButtonText}>Cancel</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              )}
             </>
           ) : (
             <Text style={styles.smallText}>
               No active subscription was found for your account.
             </Text>
           )}
+          <Pressable style={[styles.subscriptionButton, { backgroundColor: "#315c3a", marginTop: 12 }]} onPress={() => router.push("/packages")}>
+            <Text style={styles.primaryButtonText}>View Packages / Change Plan</Text>
+          </Pressable>
         </SettingsCard>
 
         {/* Theme */}
