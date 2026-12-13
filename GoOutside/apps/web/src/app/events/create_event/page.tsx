@@ -295,6 +295,8 @@ export default function CreateEventPage() {
   const [stateCode, setStateCode] = useState("");
   const [locationId, setLocationId] = useState<number | null>(null);
   const [locationName, setLocationName] = useState("");
+  // Apply the profile default only once per new-event form.
+  const profileAreaInitializedFor = useRef<string | null>(null);
   const [cost, setCost] = useState("0");
   const [isFeatured, setIsFeatured] =
     useState(false);
@@ -633,6 +635,48 @@ export default function CreateEventPage() {
         setCategories([]);
         setEventUsage(null);
         return;
+      }
+      // Default new events to the user's saved profile area.
+      // Do not overwrite draft locations or manual selections on form retries.
+      if (editEventID) {
+        profileAreaInitializedFor.current = null;
+      } else if (profileAreaInitializedFor.current !== user.id) {
+        profileAreaInitializedFor.current = user.id;
+        setStateCode("");
+        setLocationId(null);
+        setLocationName("");
+
+        try {
+          const { data: profile, error: profileError } = await client
+            .from("Profile")
+            .select("locationID, stateCode")
+            .eq("userID", user.id)
+            .maybeSingle();
+
+          if (profileError) throw profileError;
+
+          // A profile may have a state without a selected city.
+          setStateCode(profile?.stateCode ?? "");
+
+          if (profile?.locationID != null) {
+            const { data: profileLocation, error: locationError } = await client
+              .from("Location")
+              .select("id, locationName, stateCode")
+              .eq("id", profile.locationID)
+              .maybeSingle();
+
+            if (locationError) throw locationError;
+
+            if (profileLocation) {
+              setLocationId(profileLocation.id);
+              setLocationName(profileLocation.locationName);
+              setStateCode(profileLocation.stateCode);
+            }
+          }
+        } catch (profileError) {
+          // Profile autofill is optional; manual location selection still works.
+          console.warn("Unable to prefill event area from profile:", profileError);
+        }
       }
       setUsageError("");
       try {
