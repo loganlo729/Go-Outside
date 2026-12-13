@@ -805,9 +805,9 @@ input {
 }
 
 .events-nav-link.active {
-  color: z#31988f;
+  color: #1c544f;
   font-weight: 700;
-  border-bottom: 2px solid #31988f;
+  border-bottom: 2px solid #1c544f;
 }
 
 /* ACCOUNT SETTINGS */
@@ -2202,5 +2202,136 @@ input {
     .google-signup
   ):hover:not(:disabled) {
     box-shadow: 0 3px 10px rgba(0, 0, 0, 0.06);
+  }
+}
+
+/* ========================================
+   PASSWORD RESET FEEDBACK
+======================================== */
+
+.password-reset-feedback:empty {
+  display: none;
+}
+
+.password-reset-success,
+.password-reset-error,
+.password-reset-pending {
+  margin: 8px 0 16px;
+  padding: 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Success */
+
+.password-reset-success {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  background: #eef7f0;
+  border: 1px solid #bbdac4;
+  color: #286344;
+}
+
+.password-reset-success > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.password-reset-success > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.password-reset-success strong {
+  font-weight: 600;
+}
+
+.password-reset-success p {
+  margin: 6px 0;
+  font-size: 13px;
+  color: inherit;
+}
+
+.password-reset-success small {
+  display: block;
+  font-size: 12px;
+  color: #42634d;
+}
+
+/* Dismiss Button */
+
+.password-reset-dismiss {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font-size: 22px;
+  cursor: pointer;
+}
+
+.password-reset-dismiss:hover {
+  background: rgba(40, 99, 68, 0.1);
+}
+
+.password-reset-dismiss:focus-visible {
+  outline: 2px solid #286344;
+  outline-offset: 2px;
+}
+
+/* Error */
+
+.password-reset-error {
+  background: #fff3f3;
+  border: 1px solid #f2cccc;
+  color: #b42318;
+}
+
+/* Pending */
+
+.password-reset-pending {
+  background: #f5f7f5;
+  border: 1px solid #dce2de;
+  color: #526459;
+}
+
+/* Disabled Button */
+
+.account-security-row .account-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Animation */
+
+@media (prefers-reduced-motion: no-preference) {
+  html[data-motion="normal"] .password-reset-success,
+  html[data-motion="normal"] .password-reset-error {
+    animation: slide-up 0.25s ease-out both;
+  }
+}
+
+/* Mobile */
+
+@media (max-width: 480px) {
+  .account-security-row {
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .account-security-row .account-btn {
+    width: 100%;
+  }
+
+  .password-reset-success {
+    padding: 12px;
+    gap: 8px;
   }
 }

@@ -86,6 +86,10 @@ export default function ProfilePage() {
   const [subscriptionLoading, setSubscriptionLoading] = useState(true);
   const [subscriptionError, setSubscriptionError] = useState("");
 
+  const [resetSending, setResetSending] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetError, setResetError] = useState("");
+
   const [original, setOriginal] = useState({
     fullName: "",
     email: "",
@@ -411,24 +415,37 @@ export default function ProfilePage() {
   }
 
   async function handlePasswordReset() {
-    if (!user?.email) return;
+    if (resetSending) return;
 
-    setError("");
-    setSuccess("");
+    setResetError("");
+    setResetSent(false);
 
-    const supabase = getSupabaseClient();
+    if (!user?.email) {
+      setResetError("No email address is associated with your account.");
+      return;
+    }
 
-    const { error } =
-      await supabase.auth.resetPasswordForEmail(user.email, {
-        redirectTo: `${window.location.origin}/update-password`,
-      });
+    setResetSending(true);
 
-    if (error) {
-      setError(error.message);
-    } else {
-      setSuccess(
-        "Password reset email sent. Check your inbox."
+    try {
+      const supabase = getSupabaseClient();
+
+      const { error } =
+        await supabase.auth.resetPasswordForEmail(user.email, {
+          redirectTo: `${window.location.origin}/update-password`,
+        });
+
+      if (error) throw error;
+
+      setResetSent(true);
+    } catch (err) {
+      setResetError(
+        err instanceof Error
+          ? err.message
+          : "Unable to send password reset email. Please try again."
       );
+    } finally {
+      setResetSending(false);
     }
   }
 
@@ -809,7 +826,7 @@ export default function ProfilePage() {
               <div>
                 <strong>Password Settings</strong>
                 <small>
-                  Manage your account password
+                  Change your password using a secure email link.
                 </small>
               </div>
 
@@ -817,10 +834,77 @@ export default function ProfilePage() {
                 type="button"
                 className="account-btn outline"
                 onClick={handlePasswordReset}
+                disabled={resetSending}
+                aria-busy={resetSending}
               >
-                Reset Password
+                {resetSending
+                  ? "Sending link..."
+                  : resetSent
+                    ? "Resend link"
+                    : "Change Password"}
               </button>
             </div>
+
+            <div
+              className="password-reset-feedback"
+              role="status"
+              aria-live="polite"
+              aria-atomic="true"
+            >
+              {resetSending && (
+                <p className="password-reset-pending">
+                  Sending a password reset link...
+                </p>
+              )}
+
+              {resetSent && (
+                <div className="password-reset-success">
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="22"
+                    height="22"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="m8 12 3 3 5-6" />
+                  </svg>
+
+                  <div>
+                    <strong>Password reset link sent</strong>
+
+                    <p>
+                      Check your inbox at <strong>{user.email}</strong> for
+                      instructions to change your password.
+                    </p>
+
+                    <small>
+                      If you don't receive the email, check your spam folder.
+                    </small>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="password-reset-dismiss"
+                    aria-label="Dismiss password reset confirmation"
+                    onClick={() => setResetSent(false)}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {resetError && (
+              <div className="password-reset-error" role="alert">
+                {resetError}
+              </div>
+            )}
 
             <div className="account-security-row">
               <div>

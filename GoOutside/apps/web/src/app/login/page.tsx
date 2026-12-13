@@ -226,7 +226,7 @@ export default function LoginPage() {
 
             {/* Account Creation */}
             <p className="signup-prompt">
-              New to GoOutside?{" "}
+              New to Go Outside?{" "}
 
               <button
                 type="button"
