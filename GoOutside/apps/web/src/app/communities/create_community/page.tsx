@@ -61,6 +61,44 @@ type PrivateAccess = "invite" | "request";
 
 type SaveAction = "drafted" | "publicActive";
 
+// Read the same active subscription used by event creation.
+async function getCommunityPlan(userID: string): Promise<string> {
+  const supabase = getSupabaseClient();
+  const { data, error } = await supabase
+    .from("UserPackage")
+    .select("Package(packageName)")
+    .eq("userID", userID)
+    .eq("active", true)
+    .maybeSingle();
+
+  if (error) throw error;
+  const pkg = Array.isArray(data?.Package) ? data.Package[0] : data?.Package;
+  return pkg?.packageName?.trim().toLowerCase() ?? "";
+}
+
+function communityPlanRestriction(
+  plan: string | null,
+  visibility: Visibility,
+  original: { status: SaveAction; accessType: Visibility } | null,
+  nextStatus: SaveAction
+): string {
+  const creatingOrPublishing = !original ||
+    (original.status !== "publicActive" && nextStatus === "publicActive");
+  const requiresBusiness = visibility === "private" &&
+    (creatingOrPublishing || original?.accessType !== "private");
+
+  if (plan === null && (creatingOrPublishing || requiresBusiness)) {
+    return "Unable to verify your subscription. Refresh the page to try again.";
+  }
+  if (creatingOrPublishing && plan !== "pro" && plan !== "business") {
+    return "Community creation and publication require a Pro or Business plan.";
+  }
+  if (requiresBusiness && plan !== "business") {
+    return "Private communities require a Business plan.";
+  }
+  return "";
+}
+
 type CommunityEditRecord = {
   communityID: string;
   ownerID: string;
@@ -182,6 +220,19 @@ export default function CreateCommunityPage() {
 
   const saving = savingAction !== null;
 
+  const [plan, setPlan] = useState<string | null>(null);
+  const [planError, setPlanError] = useState("");
+  const [originalVisibility, setOriginalVisibility] = useState<Visibility | null>(null);
+  const originalCommunity = isEditing && originalStatus && originalVisibility
+    ? { status: originalStatus, accessType: originalVisibility }
+    : null;
+  const editUnavailable = isEditing && !originalCommunity;
+  const canSelectPrivate = plan === "business" || originalVisibility === "private";
+  const draftRestriction = communityPlanRestriction(plan, visibility, originalCommunity, "drafted");
+  const publishRestriction = communityPlanRestriction(plan, visibility, originalCommunity, "publicActive");
+  const creationBlocked = !isEditing && !!draftRestriction;
+  const planMessage = planError || draftRestriction || publishRestriction;
+
 
   // ==================================================
   // Unsaved Changes Tracking
@@ -256,6 +307,10 @@ export default function CreateCommunityPage() {
       setLoading(true);
       setCategoriesLoading(true);
       setError("");
+      setPlan(null);
+      setPlanError("");
+      setOriginalStatus(null);
+      setOriginalVisibility(null);
 
       try {
         // ----------------------------------------
@@ -275,6 +330,16 @@ export default function CreateCommunityPage() {
           throw new Error(
             "You must be signed in to create or edit a community."
           );
+        }
+
+        try {
+          const currentPlan = await getCommunityPlan(user.id);
+          if (!active) return;
+          setPlan(currentPlan);
+        } catch (subscriptionError) {
+          if (!active) return;
+          console.error("Unable to verify community creation access:", subscriptionError);
+          setPlanError("Unable to verify your subscription. Refresh the page to try again.");
         }
 
         // ----------------------------------------
@@ -360,6 +425,7 @@ export default function CreateCommunityPage() {
         // Existing Visibility
         // ----------------------------------------
 
+        setOriginalVisibility(community.accessType === "private" ? "private" : "public");
         setVisibility(
           community.accessType === "private"
             ? "private"
@@ -573,6 +639,7 @@ export default function CreateCommunityPage() {
   function handleVisibilityChange(
     value: Visibility
   ) {
+    if (value === "private" && !canSelectPrivate) return;
     setVisibility(value);
 
     if (value === "public") {
@@ -585,7 +652,7 @@ export default function CreateCommunityPage() {
   // ==================================================
 
   async function handleSave(action: SaveAction) {
-    if (saving || loading || photoToCrop) {
+    if (saving || loading || photoToCrop || editUnavailable) {
       return;
     }
 
@@ -643,6 +710,12 @@ export default function CreateCommunityPage() {
     // --------------------------------------------------
     // Publishing Validation
     // --------------------------------------------------
+
+    const restriction = communityPlanRestriction(plan, visibility, originalCommunity, nextStatus);
+    if (restriction) {
+      setError(restriction);
+      return;
+    }
 
     if (nextStatus === "publicActive") {
       if (!categoryID) {
@@ -722,6 +795,7 @@ export default function CreateCommunityPage() {
       // ----------------------------------------
 
       let currentStatus: SaveAction | null = null;
+      let currentCommunity: { status: SaveAction; accessType: Visibility } | null = null;
 
       if (isEditing) {
         const {
@@ -729,7 +803,7 @@ export default function CreateCommunityPage() {
           error: lookupError,
         } = await supabase
           .from("Community")
-          .select("communityID, status")
+          .select("communityID, status, accessType")
           .eq("communityID", communityID)
           .eq("ownerID", user.id)
           .maybeSingle();
@@ -746,6 +820,10 @@ export default function CreateCommunityPage() {
 
         currentStatus =
           existingCommunity.status as SaveAction;
+        currentCommunity = {
+          status: currentStatus,
+          accessType: existingCommunity.accessType === "private" ? "private" : "public",
+        };
 
         if (
           currentStatus === "publicActive" &&
@@ -756,6 +834,20 @@ export default function CreateCommunityPage() {
           );
         }
       }
+
+      // Recheck before uploading or writing; the database trigger is authoritative.
+      let latestPlan: string | null = null;
+      try {
+        latestPlan = await getCommunityPlan(user.id);
+        setPlan(latestPlan);
+        setPlanError("");
+      } catch (subscriptionError) {
+        console.error("Unable to verify subscription:", subscriptionError);
+        setPlan(null);
+        setPlanError("Unable to verify your subscription. Refresh the page to try again.");
+      }
+      const latestRestriction = communityPlanRestriction(latestPlan, visibility, currentCommunity, nextStatus);
+      if (latestRestriction) throw new Error(latestRestriction);
 
       // ----------------------------------------
       // Determine Community Image
@@ -986,6 +1078,12 @@ export default function CreateCommunityPage() {
             Community Form
         ======================================== */}
 
+        {!loading && planMessage && (
+          <div className={styles.error} role="status">
+            {planMessage}
+          </div>
+        )}
+
         <form
           className={styles.form}
           onSubmit={(
@@ -996,6 +1094,8 @@ export default function CreateCommunityPage() {
           }}
         >
 
+          <fieldset disabled={loading || saving || creationBlocked || editUnavailable}
+            style={{ border: 0, padding: 0, margin: 0, minWidth: 0, display: "contents" }}>
           {/* ========================================
               Row 1: Title / Category
           ======================================== */}
@@ -1314,11 +1414,11 @@ export default function CreateCommunityPage() {
                   onChange={() =>
                     handleVisibilityChange("private")
                   }
-                  disabled={loading || saving}
+                  disabled={loading || saving || !canSelectPrivate}
                 />
 
                 <div>
-                  <strong>Private</strong>
+                  <strong>Private{!canSelectPrivate ? " (Business plan only)" : ""}</strong>
 
                   <p>
                     Control membership through invitations
@@ -1401,6 +1501,8 @@ export default function CreateCommunityPage() {
             )}
           </section>
 
+          </fieldset>
+
           {/* ========================================
               Error Message
           ======================================== */}
@@ -1446,7 +1548,9 @@ export default function CreateCommunityPage() {
                 disabled={
                   loading ||
                   saving ||
-                  !!photoToCrop
+                  !!photoToCrop ||
+                  editUnavailable ||
+                  !!draftRestriction
                 }
                 onClick={() =>
                   void handleSave("drafted")
@@ -1470,7 +1574,9 @@ export default function CreateCommunityPage() {
               disabled={
                 loading ||
                 saving ||
-                !!photoToCrop
+                !!photoToCrop ||
+                editUnavailable ||
+                !!publishRestriction
               }
             >
               {savingAction === "publicActive"

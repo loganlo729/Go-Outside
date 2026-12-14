@@ -27,6 +27,7 @@ export default function SignUpScreen() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [message, setMessage] = useState("");
+  
 
   async function handleGoogleSignUp() {
     if (loading || googleLoading) return;

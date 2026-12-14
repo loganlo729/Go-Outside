@@ -22,7 +22,7 @@ import { MAX_IMAGE_BYTES } from "../utils/eventValidation";
 // ==================================================
 
 const FIELDS =
-  "eventID,userID,categoryID,eventTitle,eventDescription,eventStartTime,eventEndTime,eventLocation,eventCost,eventImageURL,isFeatured,status, createdDate";
+  "eventID,userID,categoryID,eventTitle,eventDescription,eventStartTime,eventEndTime,eventLocation,eventCost,eventImageURL,isFeatured,status, publishedAt, createdDate, locationId";
 
 // ==================================================
 // TYPES
@@ -45,6 +45,7 @@ export type CreateEventInput = {
   eventCost: number;
   isFeatured: boolean;
   status: "drafted" | "publicActive";
+  locationId: number | null;
 };
 
 // ==================================================

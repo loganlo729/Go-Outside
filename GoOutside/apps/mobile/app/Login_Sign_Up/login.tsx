@@ -26,6 +26,8 @@ export default function LoginScreen() {
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
+  const [resetLoading, setResetLoading] = useState(false);
+
   async function redirectAfterLogin(userId: string) {
     const { data: profile, error } = await supabase
       .from("Profile")
@@ -87,7 +89,7 @@ export default function LoginScreen() {
     setGoogleLoading(true);
 
     try {
-      const redirectTo = Linking.createURL("auth/callback");
+      const redirectTo = "gooutside://login_sign_up/login";
 
       const { data, error } =
         await supabase.auth.signInWithOAuth({
@@ -174,11 +176,45 @@ export default function LoginScreen() {
     }
   }
 
-  function handleForgotPassword() {
-    Alert.alert(
-      "Forgot Password",
-      `Password reset link sent to ${email}`
-    );
+  async function handleForgotPassword() {
+    if (loading || googleLoading || resetLoading) return;
+
+    const cleanEmail = email.trim();
+
+    if (!cleanEmail) {
+      Alert.alert(
+        "Email Required",
+        "Please enter your email address first."
+      );
+      return;
+    }
+
+    setResetLoading(true);
+
+    try {
+      const redirectTo = Linking.createURL("reset-password");
+
+      const { error } = await supabase.auth.resetPasswordForEmail(
+        cleanEmail,
+        { redirectTo }
+      );
+
+      if (error) throw error;
+
+      Alert.alert(
+        "Check Your Email",
+        "If an account exists with this email, you will receive a password reset link."
+      );
+    } catch (err) {
+      Alert.alert(
+        "Password Reset Failed",
+        err instanceof Error
+          ? err.message
+          : "Unable to send password reset email."
+      );
+    } finally {
+      setResetLoading(false);
+    }
   }
 
   return (
@@ -222,7 +258,7 @@ export default function LoginScreen() {
           />
 
           <AppButton
-            title="Forgot Password?"
+            title={resetLoading ? "Sending Reset Link..." : "Forgot Password?"}
             variant="secondary"
             onPress={handleForgotPassword}
           />

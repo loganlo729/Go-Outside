@@ -14,14 +14,20 @@ export default async function UserHome() {
 
   let publishedCount = 0;
   let rsvpCount = 0;
+  let activeCommunityCount = 0;
+  let pendingRequestCount = 0;
 
   if (user) {
-    // Count upcoming events created by the user.
+    // --------------------------------------------------
+    // Upcoming Published Events
+    // --------------------------------------------------
+
     const { count: createdCount, error: createdError } =
       await supabase
         .from("Event")
         .select("eventID", { count: "exact", head: true })
         .eq("userID", user.id)
+        .eq("status", "publicActive")
         .gte("eventStartTime", now);
 
     if (createdError) {
@@ -30,11 +36,15 @@ export default async function UserHome() {
 
     publishedCount = createdCount ?? 0;
 
-    // Get events the user RSVP'd to.
+    // --------------------------------------------------
+    // Upcoming RSVP'd Events
+    // --------------------------------------------------
+
     const { data: rsvps, error: rsvpError } = await supabase
       .from("RSVP")
       .select("eventID")
-      .eq("userID", user.id);
+      .eq("userID", user.id)
+      .eq("rsvpStatus", "going");
 
     if (rsvpError) {
       console.error("Failed to load RSVPs:", rsvpError);
@@ -49,6 +59,7 @@ export default async function UserHome() {
         .from("Event")
         .select("eventID", { count: "exact", head: true })
         .in("eventID", eventIDs)
+        .eq("status", "publicActive")
         .gte("eventStartTime", now);
 
       if (error) {
@@ -57,6 +68,91 @@ export default async function UserHome() {
 
       rsvpCount = count ?? 0;
     }
+
+    // --------------------------------------------------
+    // Active Communities
+    // --------------------------------------------------
+
+    const { data: memberships, error: membershipError } =
+      await supabase
+        .from("CommunityMember")
+        .select("communityID")
+        .eq("userID", user.id);
+
+    if (membershipError) {
+      console.error(
+        "Failed to load community memberships:",
+        membershipError
+      );
+    }
+
+    const communityIDs = [
+      ...new Set(
+        (memberships ?? []).map(
+          (membership) => membership.communityID
+        )
+      ),
+    ];
+
+    let communityQuery = supabase
+      .from("Community")
+      .select("communityID", {
+        count: "exact",
+        head: true,
+      })
+      .eq("status", "publicActive");
+
+    // Count owned and joined communities without duplicates.
+
+    if (communityIDs.length > 0) {
+      communityQuery = communityQuery.or(
+        `ownerID.eq.${user.id},communityID.in.(${communityIDs.join(",")})`
+      );
+    } else {
+      communityQuery = communityQuery.eq(
+        "ownerID",
+        user.id
+      );
+    }
+
+    const {
+      count: communityCount,
+      error: communityError,
+    } = await communityQuery;
+
+    if (communityError) {
+      console.error(
+        "Failed to count active communities:",
+        communityError
+      );
+    }
+
+    activeCommunityCount = communityCount ?? 0;
+
+    // --------------------------------------------------
+    // Pending Community Join Requests
+    // --------------------------------------------------
+
+    const {
+      count: requestCount,
+      error: requestError,
+    } = await supabase
+      .from("CommunityJoinRequest")
+      .select("requestID", {
+        count: "exact",
+        head: true,
+      })
+      .eq("userID", user.id)
+      .eq("status", "pending");
+
+    if (requestError) {
+      console.error(
+        "Failed to count pending community requests:",
+        requestError
+      );
+    }
+
+    pendingRequestCount = requestCount ?? 0;
   }
 
   return (
@@ -71,16 +167,28 @@ export default async function UserHome() {
           title="Upcoming Published Events"
           count={publishedCount}
           description="Events you're hosting"
-          //icon="📅"
-          icon = ""
+          icon=""
         />
 
         <EventSummaryCard
           title="Upcoming RSVP'd Events"
           count={rsvpCount}
           description="Events you're attending"
-          //icon="✅"
-          icon = ""
+          icon=""
+        />
+
+        <EventSummaryCard
+          title="Active Communities"
+          count={activeCommunityCount}
+          description="Communities you belong to"
+          icon=""
+        />
+
+        <EventSummaryCard
+          title="Pending Join Requests"
+          count={pendingRequestCount}
+          description="Community requests awaiting approval"
+          icon=""
         />
       </section>
 

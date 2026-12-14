@@ -17,25 +17,23 @@ export async function GET(
     if (!me) return jsonError('Unauthorized', 401);
     if (me !== userID) return jsonError('Forbidden', 403);
 
-    const database = await db();
+    const database = await db(req);
 
     // Fetch events created by this user
     const { data: createdEvents, error: createdError } =
       await database
         .from('Event')
         .select('*')
-        .eq('userID', userID);
-
-    if (createdError) {
-      return jsonError(createdError.message, 500);
-    }
+        .eq('userID', userID)
+        .eq('status', 'publicActive');
 
     // Fetch RSVP records for this user
     const { data: rsvps, error: rsvpError } =
       await database
         .from('RSVP')
         .select('eventID')
-        .eq('userID', userID);
+        .eq('userID', userID)
+        .eq('rsvpStatus', 'going');
 
     if (rsvpError) {
       return jsonError(rsvpError.message, 500);
@@ -56,8 +54,8 @@ export async function GET(
       const { data, error } = await database
         .from('Event')
         .select('*')
-        .in('eventID', rsvpIDs);
-
+        .in('eventID', rsvpIDs)
+        .eq('status', 'publicActive');
       if (error) {
         return jsonError(error.message, 500);
       }

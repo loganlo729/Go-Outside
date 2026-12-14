@@ -35,6 +35,9 @@ import type {
   Location,
 } from "../../../src/components/common/LocationPicker";
 
+// Supabase
+import { supabase } from "../../../src/lib/supabase";
+
 // Services
 import {
   createCommunity,
@@ -46,7 +49,6 @@ import {
 // Types
 import type {
   CommunityCategory,
-  CommunityLocation,
   CommunityStatus,
   CommunityAccessType,
 } from "../../../src/types/community";
@@ -66,6 +68,43 @@ const MAX_IMAGE_SIZE = 10 * 1024 * 1024;
 type PrivateAccess =
   | "invite"
   | "request";
+
+// Read the same active package as the web community form.
+async function getCommunityPlan(userID: string): Promise<string> {
+  const { data, error } = await supabase
+    .from("UserPackage")
+    .select("Package(packageName)")
+    .eq("userID", userID)
+    .eq("active", true)
+    .maybeSingle();
+
+  if (error) throw error;
+
+  const pkg = Array.isArray(data?.Package)
+    ? data.Package[0]
+    : data?.Package;
+
+  return pkg?.packageName?.trim().toLowerCase() ?? "";
+}
+
+function getCreationRestriction(
+  plan: string | null,
+  visibility: CommunityAccessType
+): string {
+  if (plan === null) {
+    return "Unable to verify your subscription. Please reopen this screen to try again.";
+  }
+
+  if (plan !== "pro" && plan !== "business") {
+    return "Community creation requires a Pro or Business plan.";
+  }
+
+  if (visibility === "private" && plan !== "business") {
+    return "Private communities require a Business plan.";
+  }
+
+  return "";
+}
 
 // ==================================================
 // Component
@@ -142,6 +181,15 @@ export default function CreateCommunityScreen() {
 
   const saving = savingAction !== null;
 
+  const [plan, setPlan] = useState<string | null>(null);
+  const [planError, setPlanError] = useState("");
+
+  const canCreate = plan === "pro" || plan === "business";
+  const canCreatePrivate = plan === "business";
+  const restriction = getCreationRestriction(plan, visibility);
+  const formDisabled = loading || saving || !canCreate;
+  const saveDisabled = loading || saving || !!restriction;
+
   // ==================================================
   // Load Categories
   // ==================================================
@@ -157,6 +205,20 @@ export default function CreateCommunityScreen() {
         if (!userID) {
           throw new Error(
             "You must be signed in to create a community."
+          );
+        }
+
+        try {
+          const activePlan = await getCommunityPlan(userID);
+          if (!active) return;
+          setPlan(activePlan);
+          setPlanError("");
+        } catch (planLoadError) {
+          if (!active) return;
+          console.error("Unable to load community plan:", planLoadError);
+          setPlan(null);
+          setPlanError(
+            "Unable to verify your subscription. Please reopen this screen to try again."
           );
         }
 
@@ -193,7 +255,7 @@ export default function CreateCommunityScreen() {
   // ==================================================
 
   const pickImage = useCallback(async () => {
-    if (saving) {
+    if (formDisabled) {
       return;
     }
 
@@ -262,7 +324,7 @@ export default function CreateCommunityScreen() {
           : "Unable to select image."
       );
     }
-  }, [saving]);
+  }, [formDisabled]);
 
   // ==================================================
   // Location
@@ -289,6 +351,10 @@ export default function CreateCommunityScreen() {
   function handleVisibilityChange(
     value: CommunityAccessType
   ) {
+    if (formDisabled || (value === "private" && !canCreatePrivate)) {
+      return;
+    }
+
     setVisibility(value);
 
     if (value === "public") {
@@ -308,6 +374,11 @@ export default function CreateCommunityScreen() {
     }
 
     setError("");
+
+    if (restriction) {
+      setError(restriction);
+      return;
+    }
 
     const cleanTitle = title.trim();
     const cleanDescription =
@@ -397,6 +468,30 @@ export default function CreateCommunityScreen() {
     setSavingAction(action);
 
     try {
+      // Recheck the current subscription before uploading or inserting.
+      const userID = await getCommunityUserID();
+      if (!userID) {
+        throw new Error("You must be signed in to create a community.");
+      }
+
+      let latestPlan: string;
+      try {
+        latestPlan = await getCommunityPlan(userID);
+        setPlan(latestPlan);
+        setPlanError("");
+      } catch (planLoadError) {
+        console.error("Unable to verify community plan:", planLoadError);
+        setPlan(null);
+        const message = "Unable to verify your subscription. Please reopen this screen to try again.";
+        setPlanError(message);
+        throw new Error(message);
+      }
+
+      const latestRestriction = getCreationRestriction(latestPlan, visibility);
+      if (latestRestriction) {
+        throw new Error(latestRestriction);
+      }
+
       const communityID =
         await createCommunity(
           {
@@ -496,6 +591,18 @@ export default function CreateCommunityScreen() {
           interests and activities.
         </Text>
 
+        {loading ? (
+          <View style={styles.planNotice}>
+            <ActivityIndicator size="small" color="#4C7A45" />
+            <Text style={styles.planNoticeText}>Checking your subscription...</Text>
+          </View>
+        ) : restriction ? (
+          <View style={styles.planNotice} accessibilityRole="alert">
+            <Ionicons name="lock-closed-outline" size={20} color="#94601E" />
+            <Text style={styles.planNoticeText}>{planError || restriction}</Text>
+          </View>
+        ) : null}
+
         {/* ----------------------------------------
             Community Title
         ---------------------------------------- */}
@@ -512,6 +619,7 @@ export default function CreateCommunityScreen() {
             maxLength={MAX_TITLE_LENGTH}
             placeholder="Enter community name"
             placeholderTextColor="#9AA69A"
+            editable={!formDisabled}
           />
 
           <Text style={styles.counter}>
@@ -530,6 +638,7 @@ export default function CreateCommunityScreen() {
 
           <Pressable
             style={styles.inputButton}
+            disabled={formDisabled}
             onPress={() =>
               setCategoryExpanded(
                 !categoryExpanded
@@ -552,7 +661,7 @@ export default function CreateCommunityScreen() {
             />
           </Pressable>
 
-          {categoryExpanded && (
+          {categoryExpanded && !formDisabled && (
             <View style={styles.dropdown}>
               {categories.map((category) => (
                 <Pressable
@@ -598,6 +707,7 @@ export default function CreateCommunityScreen() {
             textAlignVertical="top"
             placeholder="Describe your community, its purpose, and what members can expect..."
             placeholderTextColor="#9AA69A"
+            editable={!formDisabled}
           />
 
           <Text style={styles.counter}>
@@ -620,13 +730,19 @@ export default function CreateCommunityScreen() {
             optional for statewide communities.
           </Text>
 
-          <LocationPicker
-            stateCode={stateCode}
-            locationId={locationID}
-            locationName={locationName}
-            onStateChange={handleStateChange}
-            onSelect={handleLocationChange}
+          <View
+            pointerEvents={formDisabled ? "none" : "auto"}
+            importantForAccessibility={formDisabled ? "no-hide-descendants" : "auto"}
+            style={formDisabled ? styles.disabledButton : undefined}
+          >
+            <LocationPicker
+              stateCode={stateCode}
+              locationId={locationID}
+              locationName={locationName}
+              onStateChange={handleStateChange}
+              onSelect={handleLocationChange}
             />
+          </View>
         </View>
 
         {/* ----------------------------------------
@@ -658,7 +774,7 @@ export default function CreateCommunityScreen() {
                     onPress={() =>
                       void pickImage()
                     }
-                    disabled={saving}
+                    disabled={formDisabled}
                   >
                     <Text
                       style={styles.changeText}
@@ -672,7 +788,7 @@ export default function CreateCommunityScreen() {
                     onPress={() =>
                       setImage(null)
                     }
-                    disabled={saving}
+                    disabled={formDisabled}
                   >
                     <Text
                       style={styles.removeText}
@@ -688,7 +804,7 @@ export default function CreateCommunityScreen() {
                 onPress={() =>
                   void pickImage()
                 }
-                disabled={saving}
+                disabled={formDisabled}
               >
                 <Ionicons
                   name="image-outline"
@@ -730,6 +846,7 @@ export default function CreateCommunityScreen() {
               visibility === "public" &&
                 styles.selectedCard,
             ]}
+            disabled={formDisabled}
             onPress={() =>
               handleVisibilityChange("public")
             }
@@ -762,16 +879,21 @@ export default function CreateCommunityScreen() {
               styles.visibilityCard,
               visibility === "private" &&
                 styles.selectedCard,
+              !canCreatePrivate && styles.disabledButton,
             ]}
+            disabled={formDisabled || !canCreatePrivate}
+            accessibilityState={{ disabled: formDisabled || !canCreatePrivate }}
             onPress={() =>
               handleVisibilityChange("private")
             }
           >
             <Ionicons
               name={
-                visibility === "private"
-                  ? "radio-button-on"
-                  : "radio-button-off"
+                !canCreatePrivate
+                  ? "lock-closed-outline"
+                  : visibility === "private"
+                    ? "radio-button-on"
+                    : "radio-button-off"
               }
               size={22}
               color="#4C7A45"
@@ -779,7 +901,7 @@ export default function CreateCommunityScreen() {
 
             <View style={styles.optionContent}>
               <Text style={styles.optionTitle}>
-                Private
+                Private{!canCreatePrivate ? " (Business plan only)" : ""}
               </Text>
 
               <Text style={styles.optionDescription}>
@@ -793,7 +915,7 @@ export default function CreateCommunityScreen() {
               Private Membership Options
           ---------------------------------------- */}
 
-          {visibility === "private" && (
+          {visibility === "private" && canCreatePrivate && (
             <View style={styles.privateSettings}>
               <Text style={styles.privateTitle}>
                 How can people join?
@@ -803,6 +925,7 @@ export default function CreateCommunityScreen() {
 
               <Pressable
                 style={styles.privateOption}
+                disabled={formDisabled}
                 onPress={() =>
                   setPrivateAccess("invite")
                 }
@@ -834,6 +957,7 @@ export default function CreateCommunityScreen() {
 
               <Pressable
                 style={styles.privateOption}
+                disabled={formDisabled}
                 onPress={() =>
                   setPrivateAccess("request")
                 }
@@ -905,10 +1029,9 @@ export default function CreateCommunityScreen() {
           <Pressable
             style={[
               styles.draftButton,
-              (saving || loading) &&
-                styles.disabledButton,
+              saveDisabled && styles.disabledButton,
             ]}
-            disabled={saving || loading}
+            disabled={saveDisabled}
             onPress={() =>
               void handleSave("drafted")
             }
@@ -925,10 +1048,9 @@ export default function CreateCommunityScreen() {
           <Pressable
             style={[
               styles.publishButton,
-              (saving || loading) &&
-                styles.disabledButton,
+              saveDisabled && styles.disabledButton,
             ]}
-            disabled={saving || loading}
+            disabled={saveDisabled}
             onPress={() =>
               void handleSave("publicActive")
             }
@@ -983,6 +1105,25 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 20,
     marginBottom: 4,
+  },
+
+  planNotice: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 14,
+    backgroundColor: "#FFF4E4",
+    borderColor: "#EAD4B4",
+    borderWidth: 1,
+    borderRadius: 10,
+  },
+
+  planNoticeText: {
+    flex: 1,
+    color: "#80551D",
+    fontSize: 13,
+    lineHeight: 19,
+    fontWeight: "600",
   },
 
   field: {

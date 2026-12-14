@@ -1,4 +1,3 @@
-
 import React, {
   useEffect,
   useCallback,
@@ -39,6 +38,8 @@ import {
 import EventImageCropper from "../../../src/components/events/EventImageCropper";
 
 import AddressAutocomplete from "../../../src/components/events/AddressAutocomplete";
+
+import LocationPicker from "../../../../web/src/components/common/LocationPicker";
 
 import {
   createEvent,
@@ -270,6 +271,12 @@ export default function CreateEventScreen() {
   const [location, setLocation] =
     useState("");
 
+  // The address remains separate from the selected city/town.
+  const [stateCode, setStateCode] = useState("");
+  const [locationId, setLocationId] = useState<number | null>(null);
+  const [locationName, setLocationName] = useState("");
+  const [areaPickerVersion, setAreaPickerVersion] = useState(0);
+
   const [cost, setCost] =
     useState("0");
 
@@ -396,7 +403,14 @@ export default function CreateEventScreen() {
       if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.message || "Unable to generate event.");
       if (typeof data.eventTitle === "string") setTitle(data.eventTitle.slice(0, MAX_TITLE));
       if (typeof data.eventDescription === "string") setDescription(data.eventDescription.slice(0, MAX_DESCRIPTION));
-      if (typeof data.eventLocation === "string") setLocation(data.eventLocation);
+      if (typeof data.eventLocation === "string") {
+        setLocation(data.eventLocation);
+        // A generated address may not be in the user's profile city.
+        setStateCode("");
+        setLocationId(null);
+        setLocationName("");
+        setAreaPickerVersion((previous) => previous + 1);
+      }
       if (typeof data.eventCost === "number" && Number.isFinite(data.eventCost) && data.eventCost >= 0) setCost(String(data.eventCost));
       const category = categories.find(c => c.categoryID === data.categoryID || (typeof data.categoryName === "string" && c.categoryName.toLowerCase() === data.categoryName.trim().toLowerCase()));
       if (category) setCategoryID(category.categoryID);
@@ -465,6 +479,9 @@ export default function CreateEventScreen() {
       setOriginalFeatured(false);
       setDraftCreatedDate(null);
       setFeatured(false);
+      setStateCode("");
+      setLocationId(null);
+      setLocationName("");
 
       try {
         const {
@@ -490,6 +507,43 @@ export default function CreateEventScreen() {
         if (!active) return;
 
         setCategories(result);
+
+        // New events default to the profile area. A failed lookup must
+        // not prevent the user from choosing a city manually.
+        if (!editEventID) {
+          try {
+            const { data: profile, error: profileError } = await supabase
+              .from("Profile")
+              .select("locationID, stateCode")
+              .eq("userID", user.id)
+              .maybeSingle();
+
+            if (!active) return;
+            if (profileError) throw profileError;
+
+            setStateCode(profile?.stateCode ?? "");
+
+            if (profile?.locationID != null) {
+              const { data: profileLocation, error: locationError } = await supabase
+                .from("Location")
+                .select("id, locationName, stateCode")
+                .eq("id", profile.locationID)
+                .maybeSingle();
+
+              if (!active) return;
+              if (locationError) throw locationError;
+
+              if (profileLocation) {
+                setLocationId(profileLocation.id);
+                setLocationName(profileLocation.locationName);
+                setStateCode(profileLocation.stateCode);
+              }
+            }
+          } catch (profileError) {
+            if (!active) return;
+            console.warn("Unable to prefill event area from profile:", profileError);
+          }
+        }
 
         // Edit mode: load the draft.
 
@@ -546,6 +600,23 @@ export default function CreateEventScreen() {
           setLocation(
             existing.eventLocation ?? ""
           );
+
+          // Restore the draft's area, never the user's profile default.
+          if (existing.locationId != null) {
+            const { data: selectedLocation, error: locationError } = await supabase
+              .from("Location")
+              .select("id, locationName, stateCode")
+              .eq("id", existing.locationId)
+              .single();
+
+            if (!active) return;
+            if (locationError) throw new Error(locationError.message);
+            if (!selectedLocation) throw new Error("Unable to load the draft's event area.");
+
+            setLocationId(selectedLocation.id);
+            setLocationName(selectedLocation.locationName);
+            setStateCode(selectedLocation.stateCode);
+          }
 
           setCost(
             String(existing.eventCost ?? 0)
@@ -965,6 +1036,11 @@ export default function CreateEventScreen() {
     // Publishing requires complete fields.
 
     if (status === "publicActive") {
+      if (!stateCode || locationId === null) {
+        setError("Please select a state and city or town.");
+        return;
+      }
+
       if (
         !cleanTitle ||
         !categoryID ||
@@ -1016,6 +1092,7 @@ export default function CreateEventScreen() {
         eventStartTime: startISO,
         eventEndTime: endISO,
         eventLocation: cleanLocation || null,
+        locationId,
         eventCost: Number(cost.trim() || 0),
         isFeatured: featured,
         status,
@@ -1497,16 +1574,43 @@ export default function CreateEventScreen() {
           </View>
         )}
 
-        {/* Location */}
+        {/* Event Area / Specific Address */}
+
+        <View
+          style={styles.eventAreaPicker}
+          pointerEvents={saving || aiGenerating ? "none" : "auto"}
+          accessibilityElementsHidden={saving || aiGenerating}
+          importantForAccessibility={saving || aiGenerating ? "no-hide-descendants" : "auto"}
+        >
+          <LocationPicker
+            key={areaPickerVersion}
+            stateCode={stateCode}
+            locationId={locationId}
+            locationName={locationName}
+            onStateChange={(code) => {
+              setStateCode(code);
+              setLocationId(null);
+              setLocationName("");
+            }}
+            onSelect={(selected) => {
+              setLocationId(selected?.id ?? null);
+              setLocationName(selected?.name ?? "");
+              if (selected) setStateCode(selected.state_code);
+            }}
+          />
+          <Text style={styles.eventAreaHelp}>
+            Helps people discover events in their area.
+          </Text>
+        </View>
 
         <Text style={styles.label}>
-          Event Location
+          Event Address / Venue
         </Text>
 
         <AddressAutocomplete
           value={location}
           onChangeText={setLocation}
-          disabled={saving}
+          disabled={saving || aiGenerating}
         />
 
         {/* ----------------------------------------
@@ -1744,6 +1848,8 @@ export default function CreateEventScreen() {
 // --------------------------------------------------
 
 const styles = StyleSheet.create({
+  eventAreaPicker: { marginTop: 20 },
+  eventAreaHelp: { color: "#63715F", fontSize: 12, lineHeight: 18, marginTop: 8 },
   aiCard: { padding: 14, borderRadius: 12, backgroundColor: "#eef4ed", gap: 10 },
   allowanceCard: {
     backgroundColor: "#F7FAF7",

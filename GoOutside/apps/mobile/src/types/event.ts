@@ -12,6 +12,7 @@ export type EventRecord = {
   status: string;
   hostName?: string | null;
   createdDate: string;
+  locationId: number | null;
 };
 
 export type CategoryRecord = { categoryID: string; categoryName: string };
