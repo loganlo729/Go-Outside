@@ -1,5 +1,5 @@
-// React Native
 import React from "react";
+
 import {
   FlatList,
   Pressable,
@@ -8,31 +8,34 @@ import {
   View,
 } from "react-native";
 
-// Navigation
 import { useRouter } from "expo-router";
 
-// Components
 import CommunityCard from "./CommunityCard";
 
-// Types
 import type {
   CommunityOrigin,
   CommunityRecord,
 } from "../../types/community";
 
 // ==================================================
-// Props
+// Types
 // ==================================================
+
+export type CommunityCollectionSection =
+  | "joined"
+  | "owned"
+  | "drafted";
 
 type Props = {
   title: string;
   communities: CommunityRecord[];
   from?: CommunityOrigin;
   viewAllCategoryID?: string;
+  viewAllSection?: CommunityCollectionSection;
 };
 
 // ==================================================
-// Component
+// Community Section
 // ==================================================
 
 export default function CommunitySection({
@@ -40,40 +43,76 @@ export default function CommunitySection({
   communities,
   from = "all_communities",
   viewAllCategoryID,
+  viewAllSection,
 }: Props) {
   const router = useRouter();
+
+  // ==================================================
+  // Navigation
+  // ==================================================
+
+  function handleViewAll() {
+    if (viewAllCategoryID) {
+      router.push({
+        pathname: "/communities/category/[categoryID]",
+        params: {
+          categoryID: viewAllCategoryID,
+          from,
+        },
+      });
+
+      return;
+    }
+
+    if (viewAllSection) {
+      router.push({
+        pathname: "/communities/collections/[sectionID]",
+        params: {
+          sectionID: viewAllSection,
+          from: "my_communities",
+        },
+      });
+    }
+  }
+
+  // ==================================================
+  // Empty Section
+  // ==================================================
 
   if (communities.length === 0) {
     return null;
   }
 
-  function handleViewAll() {
-    if (!viewAllCategoryID) {
-      return;
-    }
+  const hasViewAll =
+    !!viewAllCategoryID || !!viewAllSection;
 
-    router.push({
-      pathname: "/communities/category/[categoryID]",
-      params: {
-        categoryID: viewAllCategoryID,
-        from,
-      },
-    });
-  }
+  // ==================================================
+  // Render
+  // ==================================================
 
   return (
     <View style={styles.section}>
-      {/* Section Header */}
+      {/* ========================================
+          Header
+      ======================================== */}
 
       <View style={styles.header}>
-        <Text style={styles.title}>
+        <Text
+          style={styles.title}
+          numberOfLines={2}
+        >
           {title}
         </Text>
 
-        {viewAllCategoryID && (
+        {hasViewAll && (
           <Pressable
-            style={styles.viewAllButton}
+            style={({ pressed }) => [
+              styles.viewAllButton,
+              pressed && styles.pressed,
+            ]}
             onPress={handleViewAll}
+            accessibilityRole="button"
+            accessibilityLabel={`View all ${title}`}
           >
             <Text style={styles.viewAllText}>
               View All →
@@ -82,13 +121,18 @@ export default function CommunitySection({
         )}
       </View>
 
-      {/* Community Carousel */}
+      {/* ========================================
+          Horizontal Community Cards
+      ======================================== */}
 
       <FlatList
         data={communities}
         horizontal
+        nestedScrollEnabled
         showsHorizontalScrollIndicator={false}
-        keyExtractor={(item) => item.communityID}
+        keyExtractor={(item) =>
+          item.communityID
+        }
         contentContainerStyle={styles.list}
         renderItem={({ item }) => (
           <CommunityCard
@@ -112,8 +156,9 @@ const styles = StyleSheet.create({
     paddingVertical: 18,
     backgroundColor: "#C7DDC9",
     borderWidth: 1,
-    borderColor: "#4B744B",
+    borderColor: "#B6D0B9",
     borderRadius: 16,
+    overflow: "hidden",
   },
 
   header: {
@@ -127,7 +172,7 @@ const styles = StyleSheet.create({
 
   title: {
     flex: 1,
-    color: "#18232B",
+    color: "#203326",
     fontSize: 20,
     fontWeight: "800",
   },
@@ -135,20 +180,25 @@ const styles = StyleSheet.create({
   viewAllButton: {
     paddingHorizontal: 12,
     paddingVertical: 9,
-    backgroundColor: "#E9F5EF",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#B4CFBA",
+    borderColor: "#A8C6AA",
     borderRadius: 9,
   },
 
   viewAllText: {
-    color: "#3D857E",
+    color: "#476F41",
     fontSize: 12,
-    fontWeight: "700",
+    fontWeight: "800",
+  },
+
+  pressed: {
+    opacity: 0.7,
   },
 
   list: {
     paddingHorizontal: 16,
     gap: 12,
+    paddingBottom: 2,
   },
 });

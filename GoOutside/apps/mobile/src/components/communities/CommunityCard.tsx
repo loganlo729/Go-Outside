@@ -1,5 +1,10 @@
-// React Native
+
 import React from "react";
+
+// ==================================================
+// React Native
+// ==================================================
+
 import {
   Image,
   Pressable,
@@ -8,13 +13,30 @@ import {
   View,
 } from "react-native";
 
-// Expo Router
+// ==================================================
+// Navigation and Icons
+// ==================================================
+
 import { useRouter } from "expo-router";
 
-// Icons
 import { Ionicons } from "@expo/vector-icons";
 
+// ==================================================
+// Components
+// ==================================================
+
+import CommunityJoinButton from "./CommunityJoinButton";
+
+// ==================================================
+// Supabase
+// ==================================================
+
+import { supabase } from "../../lib/supabase";
+
+// ==================================================
 // Types
+// ==================================================
+
 import type {
   CommunityOrigin,
   CommunityRecord,
@@ -27,6 +49,7 @@ import type {
 type Props = {
   community: CommunityRecord;
   from?: CommunityOrigin;
+  variant?: "carousel" | "grid" | "list";
 };
 
 // ==================================================
@@ -46,40 +69,49 @@ function formatTitle(
     : title;
 }
 
-function getAccessLabel(
-  community: CommunityRecord
-): string {
-  if (community.accessType === "public") {
-    return "Public";
-  }
-
-  if (
-    community.allowJoinRequests &&
-    community.allowInviteCodes
-  ) {
-    return "Request / Invite";
-  }
-
-  if (community.allowJoinRequests) {
-    return "Request Access";
-  }
-
-  return "Invite Only";
-}
-
 // ==================================================
-// Component
+// Community Card
 // ==================================================
 
 export default function CommunityCard({
   community,
   from = "all_communities",
+  variant = "carousel",
 }: Props) {
   const router = useRouter();
+
+  // ==================================================
+  // Community Information
+  // ==================================================
+
+  const isList = variant === "list";
+
+  const isDraft =
+    community.status === "drafted";
+
+  const isPublished =
+    community.status === "publicActive";
 
   const communityTitle =
     community.communityTitle ||
     "Untitled Community";
+
+  const location =
+    community.locationName ||
+    community.stateCode ||
+    "Location not set";
+
+  const owner =
+    community.ownerName || "Unknown";
+
+  const hasImage =
+    community.communityImageURL?.startsWith(
+      "https://"
+    );
+
+  // ==================================================
+  // Navigation
+  // ==================================================
 
   function openCommunity() {
     router.push({
@@ -91,97 +123,270 @@ export default function CommunityCard({
     });
   }
 
-  return (
-    <Pressable
-      style={styles.card}
-      onPress={openCommunity}
+  // ==================================================
+  // Shared Community Image
+  // ==================================================
+
+  const image = hasImage ? (
+    <Image
+      source={{
+        uri: community.communityImageURL!,
+      }}
+      style={[
+        styles.image,
+        isList && styles.listImage,
+      ]}
+      resizeMode="cover"
+    />
+  ) : (
+    <View
+      style={[
+        styles.imagePlaceholder,
+        isList && styles.listImage,
+      ]}
     >
-      {/* Community Image */}
+      <Text
+        style={styles.placeholderText}
+        numberOfLines={2}
+      >
+        GO OUTSIDE
+      </Text>
+    </View>
+  );
 
-      {community.communityImageURL ? (
-        <Image
-          source={{
-            uri: community.communityImageURL,
-          }}
-          style={styles.image}
-          resizeMode="cover"
-        />
-      ) : (
-        <View style={styles.imagePlaceholder}>
-          <Text style={styles.placeholderText}>
-            GO OUTSIDE
-          </Text>
-        </View>
-      )}
+  // ==================================================
+  // Shared Visibility Badge
+  // ==================================================
 
-      {/* Community Information */}
+  const visibilityBadge = (
+    <View
+      style={[
+        styles.badge,
+        community.accessType === "private" &&
+          styles.privateBadge,
+      ]}
+    >
+      <Text
+        style={[
+          styles.badgeText,
+          community.accessType === "private" &&
+            styles.privateBadgeText,
+        ]}
+      >
+        {community.accessType === "public"
+          ? "Public"
+          : "Private"}
+      </Text>
+    </View>
+  );
 
-      <View style={styles.content}>
-        <Text
-          style={styles.title}
-          numberOfLines={2}
+  // ==================================================
+  // Draft Badge
+  // ==================================================
+
+  const draftBadge = isDraft ? (
+    <View style={styles.draftBadge}>
+      <Text style={styles.draftText}>
+        Draft
+      </Text>
+    </View>
+  ) : null;
+
+  // ==================================================
+  // Membership Button
+  // ==================================================
+
+  const membershipButton = isPublished ? (
+    <CommunityJoinButton
+      community={community}
+      supabase={supabase}
+      compact
+    />
+  ) : null;
+
+  // ==================================================
+  // View All List Layout
+  // ==================================================
+
+  if (isList) {
+    return (
+      <View style={styles.listCard}>
+        {/* ========================================
+            Clickable Community Details
+        ======================================== */}
+
+        <Pressable
+          style={({ pressed }) => [
+            styles.listBody,
+            pressed && styles.pressed,
+          ]}
+          onPress={openCommunity}
+          accessibilityRole="button"
+          accessibilityLabel={
+            `View details for ${communityTitle}`
+          }
         >
-          {formatTitle(communityTitle)}
-        </Text>
+          {/* Community Image */}
 
-        <View style={styles.locationRow}>
-          <Ionicons
-            name="location-outline"
-            size={13}
-            color="#748379"
-          />
+          {image}
+
+          {/* Community Details */}
+
+          <View style={styles.listContent}>
+            <Text style={styles.listLabel}>
+              Community
+            </Text>
+
+            {/* Title */}
+
+            <Text
+              style={styles.listTitle}
+              numberOfLines={2}
+            >
+              {communityTitle}
+            </Text>
+
+            {/* Location */}
+
+            <View style={styles.locationRow}>
+              <Ionicons
+                name="location-outline"
+                size={14}
+                color="#8591A5"
+              />
+
+              <Text
+                style={styles.listLocation}
+                numberOfLines={2}
+              >
+                {location}
+              </Text>
+            </View>
+
+            {/* Owner */}
+
+            <Text
+              style={styles.listOwner}
+              numberOfLines={2}
+            >
+              Owned by:{" "}
+              <Text style={styles.ownerName}>
+                {owner}
+              </Text>
+            </Text>
+          </View>
+        </Pressable>
+
+        {/* ========================================
+            Separate Card Footer
+        ======================================== */}
+
+        <View style={styles.listFooter}>
+          {/* Visibility and Draft Badges */}
+
+          <View style={styles.listFooterBadges}>
+            {visibilityBadge}
+            {draftBadge}
+          </View>
+
+          {/* Membership Action */}
+
+          {membershipButton}
+        </View>
+      </View>
+    );
+  }
+
+  // ==================================================
+  // Carousel and Grid Layout
+  // ==================================================
+
+  return (
+    <View
+      style={[
+        styles.card,
+        variant === "grid" && styles.gridCard,
+      ]}
+    >
+      {/* ========================================
+          Clickable Community Details
+      ======================================== */}
+
+      <Pressable
+        style={({ pressed }) => [
+          styles.cardNavigation,
+          pressed && styles.pressed,
+        ]}
+        onPress={openCommunity}
+        accessibilityRole="button"
+        accessibilityLabel={
+          `View details for ${communityTitle}`
+        }
+      >
+        {/* Community Image */}
+
+        {image}
+
+        {/* Community Information */}
+
+        <View style={styles.content}>
+          {/* Title */}
 
           <Text
-            style={styles.location}
-            numberOfLines={1}
+            style={styles.title}
+            numberOfLines={2}
           >
-            {community.locationName ||
-              community.stateCode ||
-              "Location not set"}
+            {formatTitle(communityTitle)}
           </Text>
-        </View>
 
-        <Text
-          style={styles.owner}
-          numberOfLines={1}
-        >
-          Owned by:{" "}
-          <Text style={styles.ownerName}>
-            {community.ownerName || "Unknown"}
-          </Text>
-        </Text>
+          {/* Location */}
 
-        {/* Footer */}
+          <View style={styles.locationRow}>
+            <Ionicons
+              name="location-outline"
+              size={13}
+              color="#748379"
+            />
 
-        <View style={styles.footer}>
-          <View
-            style={[
-              styles.badge,
-              community.accessType === "private" &&
-                styles.privateBadge,
-            ]}
-          >
             <Text
-              style={[
-                styles.badgeText,
-                community.accessType === "private" &&
-                  styles.privateBadgeText,
-              ]}
+              style={styles.location}
+              numberOfLines={1}
             >
-              {getAccessLabel(community)}
+              {location}
             </Text>
           </View>
 
-          {community.status === "drafted" && (
-            <View style={styles.draftBadge}>
-              <Text style={styles.draftText}>
-                Draft
-              </Text>
-            </View>
-          )}
+          {/* Owner */}
+
+          <Text
+            style={styles.owner}
+            numberOfLines={1}
+          >
+            Owned by:{" "}
+            <Text style={styles.ownerName}>
+              {owner}
+            </Text>
+          </Text>
         </View>
+      </Pressable>
+
+      {/* ========================================
+          Separate Card Footer
+      ======================================== */}
+
+      <View style={styles.footer}>
+        {/* Visibility */}
+
+        <View style={styles.footerBadges}>
+          {visibilityBadge}
+          {draftBadge}
+        </View>
+
+        {/* Membership Button */}
+
+        {membershipButton}
       </View>
-    </Pressable>
+    </View>
   );
 }
 
@@ -190,6 +395,10 @@ export default function CommunityCard({
 // ==================================================
 
 const styles = StyleSheet.create({
+  // ==================================================
+  // Carousel / Grid Card
+  // ==================================================
+
   card: {
     width: 240,
     backgroundColor: "#FFFFFF",
@@ -198,6 +407,23 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     overflow: "hidden",
   },
+
+  gridCard: {
+    width: "100%",
+    height: "100%",
+  },
+
+  cardNavigation: {
+    flexGrow: 1,
+  },
+
+  pressed: {
+    opacity: 0.8,
+  },
+
+  // ==================================================
+  // Shared Image
+  // ==================================================
 
   image: {
     width: "100%",
@@ -216,7 +442,12 @@ const styles = StyleSheet.create({
     color: "#4C7A45",
     fontSize: 17,
     fontWeight: "800",
+    textAlign: "center",
   },
+
+  // ==================================================
+  // Carousel Content
+  // ==================================================
 
   content: {
     padding: 12,
@@ -224,7 +455,7 @@ const styles = StyleSheet.create({
   },
 
   title: {
-    color: "#18232B",
+    color: "#203326",
     fontSize: 17,
     fontWeight: "800",
     minHeight: 40,
@@ -234,6 +465,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
+    minWidth: 0,
   },
 
   location: {
@@ -248,19 +480,129 @@ const styles = StyleSheet.create({
   },
 
   ownerName: {
-    color: "#263C2C",
-    fontWeight: "700",
+    color: "#40516C",
+    fontWeight: "800",
   },
+
+  // ==================================================
+  // Carousel Footer
+  // ==================================================
 
   footer: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "space-between",
     flexWrap: "wrap",
-    gap: 6,
-    paddingTop: 10,
+    gap: 8,
+
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+
+    marginTop: "auto",
     borderTopWidth: 1,
     borderTopColor: "#E3EAE3",
   },
+
+  footerBadges: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    flexShrink: 1,
+    gap: 6,
+  },
+
+  // ==================================================
+  // View All Horizontal Card
+  // ==================================================
+
+  listCard: {
+    width: "100%",
+    backgroundColor: "#FFFFFF",
+    borderWidth: 1,
+    borderColor: "#DCE5DF",
+    borderRadius: 17,
+    overflow: "hidden",
+  },
+
+  // --------------------------------------------------
+  // Image and Details
+  // --------------------------------------------------
+
+  listBody: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    minHeight: 174,
+  },
+
+  listImage: {
+    width: "30%",
+    height: 174,
+  },
+
+  listContent: {
+    flex: 1,
+    minWidth: 0,
+    paddingHorizontal: 15,
+    paddingVertical: 17,
+    gap: 10,
+  },
+
+  listLabel: {
+    color: "#46988E",
+    fontSize: 12,
+    fontWeight: "800",
+  },
+
+  listTitle: {
+    color: "#203326",
+    fontSize: 18,
+    fontWeight: "800",
+    lineHeight: 23,
+  },
+
+  listLocation: {
+    flex: 1,
+    color: "#8591A5",
+    fontSize: 13,
+    lineHeight: 18,
+  },
+
+  listOwner: {
+    color: "#77839A",
+    fontSize: 13,
+    lineHeight: 19,
+  },
+
+  // ==================================================
+  // View All Footer
+  // ==================================================
+
+  listFooter: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 10,
+
+    paddingHorizontal: 16,
+    paddingVertical: 13,
+
+    borderTopWidth: 1,
+    borderTopColor: "#E2E8EF",
+    minHeight: 61,
+  },
+
+  listFooterBadges: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    flexShrink: 1,
+    gap: 8,
+  },
+
+  // ==================================================
+  // Visibility Badges
+  // ==================================================
 
   badge: {
     paddingHorizontal: 9,
@@ -282,6 +624,10 @@ const styles = StyleSheet.create({
   privateBadgeText: {
     color: "#64548B",
   },
+
+  // ==================================================
+  // Draft Badge
+  // ==================================================
 
   draftBadge: {
     backgroundColor: "#E8E9E6",

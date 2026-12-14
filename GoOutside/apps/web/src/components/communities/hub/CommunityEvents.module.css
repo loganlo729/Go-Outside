@@ -1,0 +1,553 @@
+
+
+/* ==================================================
+   COMMUNITY EVENTS BACKGROUND
+================================================== */
+
+.container {
+  width: 100%;
+  padding: 24px;
+
+  background: #c9dfcd;
+  border: 1px solid #b9d2be;
+  border-radius: 14px;
+
+  box-sizing: border-box;
+}
+
+/* ==================================================
+   EVENT GRID
+================================================== */
+
+.eventGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: start;
+  gap: 24px;
+}
+
+.eventGridItem {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.eventGridItem > :first-child {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+
+/* ==================================================
+   HEADER
+================================================== */
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.heading {
+  margin: 0 0 6px;
+  color: #2f6136;
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.subtitle {
+  margin: 0;
+  color: #738076;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+/* ==================================================
+   BUTTONS
+================================================== */
+
+.shareButton,
+.selectButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 40px;
+  padding: 10px 16px;
+  background: #476f41;
+  border: 1px solid #476f41;
+  border-radius: 9px;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.shareButton:hover:not(:disabled),
+.selectButton:hover:not(:disabled) {
+  background: #385b34;
+}
+
+.refreshButton {
+  min-height: 40px;
+  padding: 9px 16px;
+  background: #ffffff;
+  border: 1px solid #8fb28a;
+  border-radius: 8px;
+  color: #476f41;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.refreshButton:hover:not(:disabled) {
+  background: #edf4eb;
+}
+
+.shareButton:disabled,
+.selectButton:disabled,
+.refreshButton:disabled,
+.removeButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+
+/* ==================================================
+   EVENT GRIDS
+================================================== */
+
+.eventGrid,
+.pickerGrid {
+  display: grid;
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 24px;
+}
+
+/* ==================================================
+   EVENT WRAPPERS
+================================================== */
+
+.eventGridItem,
+.pickerItem {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  height: auto;
+  overflow: visible;
+}
+
+/* ==================================================
+   REUSED EVENT CARDS
+================================================== */
+
+.eventGridItem > :first-child,
+.pickerItem > :first-child {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: auto;
+  flex: 1 0 auto;
+}
+
+/* ==================================================
+   OWNER ACTION BUTTONS
+================================================== */
+
+.removeButton,
+.selectButton {
+  flex-shrink: 0;
+  width: 100%;
+  margin-top: 12px;
+}
+
+/* ==================================================
+   RESPONSIVE
+================================================== */
+
+@media (max-width: 1000px) {
+  .eventGrid,
+  .pickerGrid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .eventGrid,
+  .pickerGrid {
+    grid-template-columns:
+      minmax(0, 1fr);
+  }
+}
+
+
+/* ==================================================
+   SHARE EVENT MODAL
+================================================== */
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 24px;
+
+  background: rgba(22, 35, 25, 0.6);
+  backdrop-filter: blur(3px);
+
+  box-sizing: border-box;
+}
+
+.modal {
+  display: flex;
+  flex-direction: column;
+
+  width: 100%;
+  max-width: 1150px;
+  max-height: 92vh;
+
+  padding: 28px;
+
+  background: #ffffff;
+  border: 1px solid #dce6d8;
+  border-radius: 16px;
+
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.2);
+
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.modalHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+
+  margin-bottom: 22px;
+}
+
+.modalTitle {
+  margin: 0 0 8px;
+
+  color: #203326;
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.modalDescription {
+  margin: 0;
+
+  color: #738076;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.closeButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  width: 36px;
+  height: 36px;
+
+  background: transparent;
+  border: none;
+  border-radius: 8px;
+
+  color: #718079;
+  font-size: 26px;
+
+  cursor: pointer;
+}
+
+.closeButton:hover {
+  background: #f1f4ef;
+}
+
+/* ==================================================
+   SEARCH
+================================================== */
+
+.searchBar {
+  margin-bottom: 22px;
+}
+
+.searchInput {
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 16px;
+
+  background: #f8faf6;
+  border: 1px solid #cad9c8;
+  border-radius: 10px;
+
+  color: #203326;
+  font-family: inherit;
+  font-size: 14px;
+
+  box-sizing: border-box;
+}
+
+.searchInput:focus {
+  outline: 2px solid #5b9d92;
+  outline-offset: 2px;
+}
+
+/* ==================================================
+   SCROLLABLE RESULTS
+================================================== */
+
+.modalContent {
+  flex: 1;
+  min-height: 0;
+
+  overflow-y: auto;
+  overflow-x: hidden;
+
+  padding: 2px 5px 12px 2px;
+}
+
+/* ==================================================
+   EVENT CARD PICKER
+================================================== */
+
+.pickerGrid {
+  display: grid;
+
+  grid-template-columns:
+    repeat(3, minmax(0, 1fr));
+
+  align-items: start;
+  gap: 22px;
+}
+
+.pickerItem {
+  min-width: 0;
+}
+
+.selectButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 100%;
+  min-height: 42px;
+  padding: 10px 16px;
+
+  background: #476f41;
+  border: 1px solid #476f41;
+  border-radius: 9px;
+
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+
+  cursor: pointer;
+}
+
+.selectButton:hover:not(:disabled) {
+  background: #385b34;
+}
+
+.selectButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ==================================================
+   LOAD MORE
+================================================== */
+
+.loadMoreRow {
+  display: flex;
+  justify-content: center;
+
+  padding: 26px 0 8px;
+}
+
+.loadMoreButton {
+  padding: 11px 24px;
+
+  background: #ffffff;
+  border: 1px solid #8fb28a;
+  border-radius: 9px;
+
+  color: #476f41;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+
+  cursor: pointer;
+}
+
+.loadMoreButton:hover:not(:disabled) {
+  background: #edf4eb;
+}
+
+.loadMoreButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ==================================================
+   RESPONSIVE
+================================================== */
+
+@media (max-width: 1000px) {
+  .pickerGrid,
+  .eventGrid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 650px) {
+  .modalOverlay {
+    padding: 10px;
+  }
+
+  .modal {
+    padding: 18px;
+    max-height: 95vh;
+  }
+
+  .pickerGrid,
+  .eventGrid {
+    grid-template-columns:
+      minmax(0, 1fr);
+  }
+
+  .modalHeader {
+    gap: 10px;
+  }
+}
+
+
+
+/* ==================================================
+   CLICKABLE EVENT SELECTION
+================================================== */
+
+.pickerItem {
+  position: relative;
+
+  display: flex;
+  flex-direction: column;
+
+  min-width: 0;
+  border-radius: 14px;
+
+  cursor: pointer;
+
+  transition:
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.pickerItem:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 22px rgba(31, 46, 34, 0.14);
+}
+
+.pickerCardButton {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+
+  display: block;
+  width: 100%;
+  height: 100%;
+
+  padding: 0;
+  margin: 0;
+
+  background: transparent;
+  border: 2px solid transparent;
+  border-radius: 14px;
+
+  cursor: pointer;
+}
+
+.pickerCardButton:hover:not(:disabled) {
+  border-color: #476f41;
+}
+
+.pickerCardButton:focus-visible {
+  outline: 3px solid #476f41;
+  outline-offset: 3px;
+}
+
+.pickerCardButton:disabled {
+  cursor: wait;
+}
+
+.sharingOverlay {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  background: rgba(255, 255, 255, 0.8);
+  border-radius: 14px;
+
+  color: #2f6136;
+  font-size: 18px;
+  font-weight: 800;
+
+  pointer-events: none;
+}
+
+
+.confirmModal {
+  width: 100%;
+  max-width: 440px;
+  padding: 28px;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.2);
+}
+
+.confirmActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.confirmActions button {
+  padding: 11px 18px;
+  border-radius: 9px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirmActions button:last-child {
+  background: #b42318;
+  color: #ffffff;
+  border: 1px solid #b42318;
+}

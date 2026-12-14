@@ -1,0 +1,196 @@
+
+/* ==================================================
+   COMMUNITY CATEGORY - VIEW ALL
+================================================== */
+
+/* --------------------------------------------------
+   Page Layout
+-------------------------------------------------- */
+
+.page {
+  width: 100%;
+  min-height: 100vh;
+
+  padding: 30px 24px 60px;
+
+  background-color: #d0e2d0;
+  color: #1f2e22;
+
+  box-sizing: border-box;
+}
+
+/* --------------------------------------------------
+   Content Container
+-------------------------------------------------- */
+
+.container {
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+}
+
+/* --------------------------------------------------
+   Back Navigation
+-------------------------------------------------- */
+
+.backLink {
+  display: inline-flex;
+  align-items: center;
+
+  margin-bottom: 32px;
+
+  color: #3f6d3f;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-decoration: none;
+
+  transition: color 0.2s ease;
+}
+
+.backLink:hover {
+  color: #285c30;
+  text-decoration: underline;
+}
+
+/* --------------------------------------------------
+   Page Header
+-------------------------------------------------- */
+
+.header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+/* --------------------------------------------------
+   Page Heading
+-------------------------------------------------- */
+
+.heading {
+  margin: 0;
+
+  color: #203326;
+  font-size: clamp(28px, 3vw, 38px);
+  font-weight: 800;
+  line-height: 1.2;
+}
+
+/* ==================================================
+   COMMUNITY GRID
+================================================== */
+
+/* --------------------------------------------------
+   Grid Layout
+-------------------------------------------------- */
+
+.communityGrid {
+  display: grid;
+
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+
+  gap: 22px;
+  margin-top: 24px;
+
+  align-items: stretch;
+}
+
+/* --------------------------------------------------
+   Community Card Wrapper
+-------------------------------------------------- */
+
+.communityGridItem {
+  display: flex;
+
+  width: 100%;
+  min-width: 0;
+}
+
+/* --------------------------------------------------
+   Existing Community Card Sizing
+-------------------------------------------------- */
+
+.communityGridItem > * {
+  flex: 1 1 auto;
+
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+
+  box-sizing: border-box;
+}
+
+/* ==================================================
+   LOADING AND ERROR STATES
+================================================== */
+
+/* --------------------------------------------------
+   Loading and Empty Messages
+-------------------------------------------------- */
+
+.message {
+  padding: 50px 20px;
+
+  color: #526854;
+  font-size: 15px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* --------------------------------------------------
+   Error Message
+-------------------------------------------------- */
+
+.error {
+  padding: 20px;
+
+  background: #fff3f1;
+  border: 1px solid #f5c6c0;
+  border-radius: 10px;
+
+  color: #b42318;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* ==================================================
+   RESPONSIVE DESIGN
+================================================== */
+
+@media (max-width: 1100px) {
+  .communityGrid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .communityGrid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .page {
+    padding: 24px 16px 40px;
+  }
+
+  .communityGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+
+  .heading {
+    font-size: 28px;
+  }
+
+  .backLink {
+    margin-bottom: 24px;
+  }
+}
+

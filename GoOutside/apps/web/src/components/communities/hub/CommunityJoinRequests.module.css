@@ -1,0 +1,303 @@
+
+/* ==================================================
+   COMMUNITY JOIN REQUESTS
+================================================== */
+
+/* --------------------------------------------------
+   Container
+-------------------------------------------------- */
+
+.container {
+  width: 100%;
+  padding: 24px;
+
+  background: #ffffff;
+  border: 1px solid #dce6d8;
+  border-radius: 14px;
+
+  box-sizing: border-box;
+}
+
+/* --------------------------------------------------
+   Header
+-------------------------------------------------- */
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+
+  gap: 16px;
+  margin-bottom: 24px;
+}
+
+.heading {
+  margin: 0 0 6px;
+
+  color: #2f6136;
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.subtitle {
+  margin: 0;
+
+  color: #738076;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* --------------------------------------------------
+   Refresh Button
+-------------------------------------------------- */
+
+.refreshButton {
+  padding: 9px 16px;
+
+  background: #ffffff;
+  border: 1px solid #8fb28a;
+  border-radius: 8px;
+
+  color: #476f41;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+
+  cursor: pointer;
+}
+
+.refreshButton:hover:not(:disabled) {
+  background: #edf4eb;
+}
+
+/* --------------------------------------------------
+   Request List
+-------------------------------------------------- */
+
+.requestList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* --------------------------------------------------
+   Request Card
+-------------------------------------------------- */
+
+.requestCard {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+
+  gap: 16px;
+  padding: 18px;
+
+  background: #f8faf6;
+  border: 1px solid #e0e8dc;
+  border-radius: 11px;
+}
+
+.requestInfo {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+
+  min-width: 0;
+}
+
+/* --------------------------------------------------
+   Applicant Avatar
+-------------------------------------------------- */
+
+.avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+
+  width: 44px;
+  height: 44px;
+
+  background: #dcebd6;
+  border-radius: 50%;
+
+  color: #3f793f;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+/* --------------------------------------------------
+   Applicant Details
+-------------------------------------------------- */
+
+.applicantName {
+  margin: 0 0 5px;
+
+  color: #203326;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.requestDate {
+  margin: 0;
+
+  color: #788678;
+  font-size: 12px;
+}
+
+/* --------------------------------------------------
+   Action Buttons
+-------------------------------------------------- */
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.approveButton,
+.rejectButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-width: 92px;
+  min-height: 38px;
+  padding: 9px 15px;
+
+  border-radius: 8px;
+
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+
+  cursor: pointer;
+  transition: background-color 0.2s ease;
+}
+
+/* Approve */
+
+.approveButton {
+  background: #476f41;
+  border: 1px solid #476f41;
+  color: #ffffff;
+}
+
+.approveButton:hover:not(:disabled) {
+  background: #385b34;
+}
+
+/* Reject */
+
+.rejectButton {
+  background: #ffffff;
+  border: 1px solid #d78c83;
+  color: #b42318;
+}
+
+.rejectButton:hover:not(:disabled) {
+  background: #fff0ee;
+}
+
+/* --------------------------------------------------
+   Disabled State
+-------------------------------------------------- */
+
+.approveButton:disabled,
+.rejectButton:disabled,
+.refreshButton:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* --------------------------------------------------
+   Empty State
+-------------------------------------------------- */
+
+.emptyState {
+  padding: 38px 20px;
+
+  background: #f8faf6;
+  border: 1px dashed #cad9c8;
+  border-radius: 11px;
+
+  text-align: center;
+}
+
+.emptyTitle {
+  margin: 0 0 8px;
+
+  color: #203326;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.emptyDescription {
+  margin: 0;
+
+  color: #738076;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* --------------------------------------------------
+   Loading Message
+-------------------------------------------------- */
+
+.message {
+  color: #738076;
+  font-size: 14px;
+}
+
+/* --------------------------------------------------
+   Feedback
+-------------------------------------------------- */
+
+.error,
+.success {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+
+  border-radius: 8px;
+
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.error {
+  background: #fff1ef;
+  border: 1px solid #efc4bf;
+  color: #b42318;
+}
+
+.success {
+  background: #ecf7ed;
+  border: 1px solid #c7dfc7;
+  color: #2f6136;
+}
+
+/* ==================================================
+   RESPONSIVE
+================================================== */
+
+@media (max-width: 600px) {
+  .container {
+    padding: 18px;
+  }
+
+  .requestCard {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .actions {
+    width: 100%;
+  }
+
+  .approveButton,
+  .rejectButton {
+    flex: 1;
+  }
+}

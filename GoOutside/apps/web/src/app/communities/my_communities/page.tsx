@@ -369,7 +369,7 @@ export default function MyCommunitiesPage() {
             href="/communities/create_community"
             className={styles.createButton}
           >
-            Create Community
+            + Create Community
           </Link>
         )}
       </div>
@@ -430,6 +430,7 @@ export default function MyCommunitiesPage() {
             Log In
           </Link>
         </div>
+      
       ) : hasNoMatches ? (
         /* ----------------------------------------
             No Communities Found
@@ -454,6 +455,7 @@ export default function MyCommunitiesPage() {
         ---------------------------------------- */
 
         <div className={styles.sections}>
+
           {/* ========================================
               Joined Communities
           ======================================== */}
@@ -463,6 +465,7 @@ export default function MyCommunitiesPage() {
               title="Joined Communities"
               communities={joined}
               from="my_communities"
+              viewAllHref="/communities/collections/joined"
             />
           )}
 
@@ -475,6 +478,7 @@ export default function MyCommunitiesPage() {
               title="Owned Communities"
               communities={owned}
               from="my_communities"
+              viewAllHref="/communities/collections/owned"
             />
           )}
 
@@ -487,8 +491,10 @@ export default function MyCommunitiesPage() {
               title="Drafted Communities"
               communities={drafted}
               from="my_communities"
+              viewAllHref="/communities/collections/drafted"
             />
           )}
+
         </div>
       )}
     </main>

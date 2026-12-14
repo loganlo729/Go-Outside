@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useMemo,
@@ -6,6 +7,7 @@ import React, {
 
 import {
   ActivityIndicator,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -14,37 +16,46 @@ import {
   View,
 } from "react-native";
 
-import {
-  useFocusEffect,
-} from "expo-router";
+import { useFocusEffect } from "expo-router";
 
 import { SafeAreaView } from "react-native-safe-area-context";
 
+// ==================================================
 // Components
+// ==================================================
+
 import CommunitiesNav from "../../../src/components/communities/CommunitiesNav";
+
 import CommunityFilter from "../../../src/components/communities/CommunityFilters";
+
 import CommunitySection from "../../../src/components/communities/CommunitySection";
 
+// ==================================================
 // Services
+// ==================================================
+
 import {
   getCommunityCategories,
   getPublishedCommunities,
 } from "../../../src/services/communities";
 
+// ==================================================
 // Types
+// ==================================================
+
 import type {
   CommunityCategory,
   CommunityRecord,
 } from "../../../src/types/community";
 
 // ==================================================
-// Component
+// All Communities Screen
 // ==================================================
 
 export default function AllCommunitiesScreen() {
-  // --------------------------------------------------
+  // ==================================================
   // State
-  // --------------------------------------------------
+  // ==================================================
 
   const [communities, setCommunities] =
     useState<CommunityRecord[]>([]);
@@ -60,7 +71,10 @@ export default function AllCommunitiesScreen() {
   ] = useState<string[]>([]);
 
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+
+  const [refreshing, setRefreshing] =
+    useState(false);
+
   const [error, setError] = useState("");
 
   // ==================================================
@@ -93,6 +107,10 @@ export default function AllCommunitiesScreen() {
     }
   }, []);
 
+  // ==================================================
+  // Refresh When Screen Is Focused
+  // ==================================================
+
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
@@ -101,10 +119,14 @@ export default function AllCommunitiesScreen() {
   );
 
   // ==================================================
-  // Refresh
+  // Pull To Refresh
   // ==================================================
 
   function handleRefresh() {
+    if (refreshing) {
+      return;
+    }
+
     setRefreshing(true);
     void load();
   }
@@ -123,14 +145,21 @@ export default function AllCommunitiesScreen() {
     );
   }
 
+  function clearCategories() {
+    setSelectedCategories([]);
+  }
+
   // ==================================================
-  // Filter Communities
+  // Search and Filter
   // ==================================================
 
   const filtered = useMemo(() => {
     const query = search.trim().toLowerCase();
 
     return communities.filter((community) => {
+      const isPublished =
+        community.status === "publicActive";
+
       const matchesSearch =
         !query ||
         [
@@ -139,6 +168,7 @@ export default function AllCommunitiesScreen() {
           community.ownerName,
           community.locationName,
           community.stateCode,
+          community.locationID,
         ].some((value) =>
           String(value ?? "")
             .toLowerCase()
@@ -148,14 +178,14 @@ export default function AllCommunitiesScreen() {
       const matchesCategory =
         selectedCategories.length === 0 ||
         (
-          community.categoryID !== null &&
+          community.categoryID != null &&
           selectedCategories.includes(
             community.categoryID
           )
         );
 
       return (
-        community.status === "publicActive" &&
+        isPublished &&
         matchesSearch &&
         matchesCategory
       );
@@ -163,6 +193,37 @@ export default function AllCommunitiesScreen() {
   }, [
     communities,
     search,
+    selectedCategories,
+  ]);
+
+  // ==================================================
+  // Visible Category Sections
+  // ==================================================
+
+  const visibleSections = useMemo(() => {
+    return categories
+      .filter(
+        (category) =>
+          selectedCategories.length === 0 ||
+          selectedCategories.includes(
+            category.categoryID
+          )
+      )
+      .map((category) => ({
+        category,
+        communities: filtered.filter(
+          (community) =>
+            community.categoryID ===
+            category.categoryID
+        ),
+      }))
+      .filter(
+        (section) =>
+          section.communities.length > 0
+      );
+  }, [
+    categories,
+    filtered,
     selectedCategories,
   ]);
 
@@ -175,6 +236,10 @@ export default function AllCommunitiesScreen() {
       style={styles.safeArea}
       edges={["top"]}
     >
+      {/* ========================================
+          Navigation
+      ======================================== */}
+
       <CommunitiesNav active="all_communities" />
 
       <ScrollView
@@ -184,16 +249,22 @@ export default function AllCommunitiesScreen() {
           <RefreshControl
             refreshing={refreshing}
             onRefresh={handleRefresh}
+            tintColor="#476F41"
+            colors={["#476F41"]}
           />
         }
       >
-        {/* Header */}
+        {/* ========================================
+            Header
+        ======================================== */}
 
         <Text style={styles.heading}>
           All Communities
         </Text>
 
-        {/* Search */}
+        {/* ========================================
+            Search
+        ======================================== */}
 
         <View style={styles.searchContainer}>
           <TextInput
@@ -202,10 +273,14 @@ export default function AllCommunitiesScreen() {
             placeholderTextColor="#8D97A6"
             value={search}
             onChangeText={setSearch}
+            returnKeyType="search"
+            accessibilityLabel="Search all communities"
           />
         </View>
 
-        {/* Category Filter */}
+        {/* ========================================
+            Category Filters
+        ======================================== */}
 
         <CommunityFilter
           categories={categories}
@@ -213,55 +288,61 @@ export default function AllCommunitiesScreen() {
             selectedCategories
           }
           onToggleCategory={toggleCategory}
-          onClearCategories={() =>
-            setSelectedCategories([])
-          }
+          onClearCategories={clearCategories}
         />
 
-        {/* Loading / Error / Empty */}
+        {/* ========================================
+            Content
+        ======================================== */}
 
         {loading ? (
           <ActivityIndicator
             size="large"
-            color="#46988E"
+            color="#476F41"
             style={styles.loading}
           />
         ) : error ? (
-          <Text style={styles.message}>
-            {error}
-          </Text>
-        ) : filtered.length === 0 ? (
+          <View style={styles.feedback}>
+            <Text style={styles.message}>
+              {error}
+            </Text>
+
+            <Pressable
+              onPress={() => {
+                setLoading(true);
+                void load();
+              }}
+              style={styles.retryButton}
+            >
+              <Text style={styles.retryText}>
+                Retry
+              </Text>
+            </Pressable>
+          </View>
+        ) : visibleSections.length === 0 ? (
           <Text style={styles.message}>
             No communities found. Try adjusting
             your search or filters.
           </Text>
         ) : (
-          categories.map((category) => {
-            const sectionCommunities =
-              filtered.filter(
-                (community) =>
-                  community.categoryID ===
-                  category.categoryID
-              );
-
-            if (!sectionCommunities.length) {
-              return null;
-            }
-
-            return (
-              <CommunitySection
-                key={category.categoryID}
-                title={category.categoryName}
-                communities={sectionCommunities}
-                viewAllCategoryID={
-                  category.categoryID
-                }
-              />
-            );
-          })
+          <View style={styles.sections}>
+            {visibleSections.map(
+              ({ category, communities }) => (
+                <CommunitySection
+                  key={category.categoryID}
+                  title={category.categoryName}
+                  communities={communities}
+                  from="all_communities"
+                  viewAllCategoryID={
+                    category.categoryID
+                  }
+                />
+              )
+            )}
+          </View>
         )}
 
-        <View style={{ height: 32 }} />
+        <View style={styles.bottomSpace} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -285,7 +366,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 24,
     marginBottom: 20,
-    color: "#18232B",
+    color: "#203326",
     fontSize: 28,
     fontWeight: "800",
   },
@@ -297,12 +378,16 @@ const styles = StyleSheet.create({
   search: {
     height: 48,
     paddingHorizontal: 15,
-    backgroundColor: "#F1F3F8",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8EF",
+    borderColor: "#DCE6D8",
     borderRadius: 10,
     fontSize: 14,
-    color: "#18232B",
+    color: "#203326",
+  },
+
+  sections: {
+    marginTop: 4,
   },
 
   loading: {
@@ -316,5 +401,27 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     lineHeight: 22,
+  },
+
+  feedback: {
+    alignItems: "center",
+  },
+
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 9,
+    backgroundColor: "#476F41",
+  },
+
+  retryText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 13,
+  },
+
+  bottomSpace: {
+    height: 32,
   },
 });

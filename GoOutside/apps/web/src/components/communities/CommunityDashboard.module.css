@@ -895,3 +895,52 @@
 .loginButton:hover {
   background-color: #477f76;
 }
+
+/* ==================================================
+   COMMUNITY CARD MEMBERSHIP
+================================================== */
+
+.communityCardFooter {
+  position: relative;
+  z-index: 5;
+
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #e8eee5;
+}
+
+.communityVisibility {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+}
+
+.accessDetail {
+  color: #718079;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+/* Keep membership actions above the card link */
+
+.communityCardFooter button {
+  position: relative;
+  z-index: 6;
+}
+
+/* Owner - Same Appearance as Joined */
+
+.joinedButton:disabled {
+  opacity: 1;
+  background: #476f41;
+  border-color: #476f41;
+  color: #ffffff;
+  cursor: default;
+}

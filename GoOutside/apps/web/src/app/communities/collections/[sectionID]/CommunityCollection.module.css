@@ -1,0 +1,87 @@
+
+/* ==================================================
+   MY COMMUNITIES - VIEW ALL
+================================================== */
+
+/* --------------------------------------------------
+   Page Layout
+-------------------------------------------------- */
+
+.page {
+  width: 100%;
+  min-height: 100vh;
+
+  padding: 30px 24px 60px;
+
+  background: #d0e2d0;
+  color: #1f2e22;
+
+  box-sizing: border-box;
+}
+
+/* --------------------------------------------------
+   Community Grid
+-------------------------------------------------- */
+
+.communityGrid {
+  display: grid;
+
+  grid-template-columns:
+    repeat(4, minmax(0, 1fr));
+
+  gap: 22px;
+
+  margin-top: 24px;
+  align-items: stretch;
+}
+
+/* --------------------------------------------------
+   Community Card Wrapper
+-------------------------------------------------- */
+
+.communityGridItem {
+  min-width: 0;
+  width: 100%;
+
+  display: flex;
+}
+
+/* Make existing Community Cards fit the grid */
+
+.communityGridItem > * {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+
+  flex: 1;
+  box-sizing: border-box;
+}
+
+/* --------------------------------------------------
+   Responsive
+-------------------------------------------------- */
+
+@media (max-width: 1100px) {
+  .communityGrid {
+    grid-template-columns:
+      repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 800px) {
+  .communityGrid {
+    grid-template-columns:
+      repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 520px) {
+  .page {
+    padding: 24px 16px 40px;
+  }
+
+  .communityGrid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+}

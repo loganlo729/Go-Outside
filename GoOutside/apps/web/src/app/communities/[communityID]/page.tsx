@@ -1,10 +1,20 @@
+
 "use client";
 
+// ==================================================
+// Imports
+// ==================================================
+
 // React
-import { useEffect, useState } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 
 // Next.js
 import Link from "next/link";
+
 import {
   useParams,
   useRouter,
@@ -19,18 +29,28 @@ import type {
   CommunityRecord,
 } from "../../../types/community";
 
+// Components
+import CommunityJoinButton from "../../../components/communities/CommunityJoinButton";
+
+import CommunityTabs, {
+  type CommunityHubTab,
+} from "../../../components/communities/hub/CommunityTabs";
+
+import CommunityManagement from "../../../components/communities/hub/CommunityManagement";
+
+import CommunityEvents from "../../../components/communities/hub/CommunityEvents";
+
+
 // Styles
 import styles from "./CommunityDetails.module.css";
 
 // ==================================================
-// Community Details Page
+// Formatting Utilities
 // ==================================================
 
-// --------------------------------------------------
-// Formatting Utilities
-// --------------------------------------------------
-
-function formatDate(value: string | null | undefined): string {
+function formatDate(
+  value: string | null | undefined
+): string {
   if (!value) {
     return "Not available";
   }
@@ -48,47 +68,14 @@ function formatDate(value: string | null | undefined): string {
   });
 }
 
-function formatAccessType(
-  community: CommunityRecord
-): string {
-  return community.accessType === "public"
-    ? "Public"
-    : "Private";
-}
-
-function formatJoinOptions(
-  community: CommunityRecord
-): string {
-  if (community.accessType === "public") {
-    return "Open to Everyone";
-  }
-
-  if (
-    community.allowJoinRequests &&
-    community.allowInviteCodes
-  ) {
-    return "Join Requests or Invite Code";
-  }
-
-  if (community.allowJoinRequests) {
-    return "Join Requests";
-  }
-
-  if (community.allowInviteCodes) {
-    return "Invite Code Only";
-  }
-
-  return "Closed";
-}
-
 // ==================================================
-// Component
+// Community Details Page
 // ==================================================
 
 export default function CommunityDetailsPage() {
-  // --------------------------------------------------
+  // ==================================================
   // Navigation
-  // --------------------------------------------------
+  // ==================================================
 
   const { communityID } = useParams<{
     communityID: string;
@@ -104,9 +91,9 @@ export default function CommunityDetailsPage() {
 
   const backHref = `/communities/${from}`;
 
-  // --------------------------------------------------
-  // State
-  // --------------------------------------------------
+  // ==================================================
+  // Community State
+  // ==================================================
 
   const [community, setCommunity] =
     useState<CommunityRecord | null>(null);
@@ -120,15 +107,204 @@ export default function CommunityDetailsPage() {
   const [locationName, setLocationName] =
     useState("");
 
-  const [loading, setLoading] =
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  // ==================================================
+  // Community Hub
+  // ==================================================
+
+  const [activeTab, setActiveTab] =
+    useState<CommunityHubTab>("overview");
+
+  // ==================================================
+  // Authentication and Ownership
+  // ==================================================
+
+  const [viewerID, setViewerID] =
+    useState<string | null>(null);
+
+  const [authLoading, setAuthLoading] =
     useState(true);
 
-  const [error, setError] =
+  const [isMember, setIsMember] =
+    useState(false);
+
+  const isOwner =
+    !!community &&
+    !!viewerID &&
+    community.ownerID === viewerID;
+
+  // ==================================================
+  // Management State
+  // ==================================================
+
+  const [managingCommunity, setManagingCommunity] =
+    useState<"publishing" | "deleting" | null>(null);
+
+  const [managementError, setManagementError] =
     useState("");
 
-  // --------------------------------------------------
+  const [showDeleteConfirm, setShowDeleteConfirm] =
+    useState(false);
+
+  const managingRef = useRef(false);
+
+  // ==================================================
+  // Community Status
+  // ==================================================
+
+  const isDrafted =
+    community?.status === "drafted";
+
+  const isPublished =
+    community?.status === "publicActive";
+
+  const canViewContent =
+    isOwner ||
+    (
+      isPublished &&
+      (
+        community?.accessType === "public" ||
+        isMember
+      )
+    );
+
+  // ==================================================
+  // Load Current User
+  // ==================================================
+
+  useEffect(() => {
+    let active = true;
+
+    const supabase = getSupabaseClient();
+
+    async function loadViewer() {
+      setAuthLoading(true);
+
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) {
+          throw authError;
+        }
+
+        if (active) {
+          setViewerID(user?.id ?? null);
+        }
+      } catch (authError) {
+        console.error(
+          "Unable to load current user:",
+          authError
+        );
+
+        if (active) {
+          setViewerID(null);
+        }
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    void loadViewer();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (active) {
+          setViewerID(session?.user?.id ?? null);
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // ==================================================
+  // Load Community Membership
+  // ==================================================
+
+  useEffect(() => {
+    let active = true;
+
+    async function loadMembership() {
+      setIsMember(false);
+
+      if (!viewerID || !communityID) {
+        return;
+      }
+
+      const supabase = getSupabaseClient();
+
+      const {
+        data,
+        error: membershipError,
+      } = await supabase
+        .from("CommunityMember")
+        .select("userID")
+        .eq("communityID", communityID)
+        .eq("userID", viewerID)
+        .maybeSingle();
+
+      if (!active) {
+        return;
+      }
+
+      if (membershipError) {
+        console.error(
+          "Unable to check community membership:",
+          membershipError
+        );
+
+        return;
+      }
+
+      setIsMember(!!data);
+    }
+
+    void loadMembership();
+
+    return () => {
+      active = false;
+    };
+  }, [communityID, viewerID]);
+
+  // ==================================================
+  // Reset Unavailable Tabs
+  // ==================================================
+
+  useEffect(() => {
+    if (
+      activeTab === "manage" &&
+      !isOwner
+    ) {
+      setActiveTab("overview");
+    }
+
+    if (
+      activeTab === "events" &&
+      !canViewContent
+    ) {
+      setActiveTab("overview");
+    }
+  }, [
+    activeTab,
+    isOwner,
+    canViewContent,
+  ]);
+
+  // ==================================================
   // Load Community Details
-  // --------------------------------------------------
+  // ==================================================
 
   useEffect(() => {
     let active = true;
@@ -143,10 +319,11 @@ export default function CommunityDetailsPage() {
       setCategoryName("Uncategorized");
       setOwnerName("Loading...");
       setLocationName("");
+      setManagementError("");
 
       try {
         // ----------------------------------------
-        // Community
+        // Community Record
         // ----------------------------------------
 
         const {
@@ -162,7 +339,9 @@ export default function CommunityDetailsPage() {
           throw communityError;
         }
 
-        if (!active) return;
+        if (!active) {
+          return;
+        }
 
         if (!communityData) {
           setCommunity(null);
@@ -188,7 +367,9 @@ export default function CommunityDetailsPage() {
             .eq("userID", record.ownerID)
             .maybeSingle();
 
-          if (!active) return;
+          if (!active) {
+            return;
+          }
 
           if (ownerError) {
             console.error(
@@ -218,7 +399,9 @@ export default function CommunityDetailsPage() {
             .eq("categoryID", record.categoryID)
             .maybeSingle();
 
-          if (!active) return;
+          if (!active) {
+            return;
+          }
 
           if (categoryError) {
             console.error(
@@ -229,13 +412,18 @@ export default function CommunityDetailsPage() {
 
           setCategoryName(
             categoryData?.categoryName ||
-              "Uncategorized"
+            "Uncategorized"
           );
         }
 
         // ----------------------------------------
         // State
         // ----------------------------------------
+
+        if (!record.stateCode) {
+          setLocationName("Not specified");
+          return;
+        }
 
         const {
           data: stateData,
@@ -246,7 +434,9 @@ export default function CommunityDetailsPage() {
           .eq("stateCode", record.stateCode)
           .maybeSingle();
 
-        if (!active) return;
+        if (!active) {
+          return;
+        }
 
         if (stateError) {
           console.error(
@@ -282,7 +472,9 @@ export default function CommunityDetailsPage() {
           .eq("stateCode", record.stateCode)
           .maybeSingle();
 
-        if (!active) return;
+        if (!active) {
+          return;
+        }
 
         if (locationError) {
           console.error(
@@ -291,13 +483,11 @@ export default function CommunityDetailsPage() {
           );
         }
 
-        if (locationData?.locationName) {
-          setLocationName(
-            `${locationData.locationName}, ${stateName}`
-          );
-        } else {
-          setLocationName(stateName);
-        }
+        setLocationName(
+          locationData?.locationName
+            ? `${locationData.locationName}, ${stateName}`
+            : stateName
+        );
       } catch (loadError) {
         console.error(
           "Unable to load community details:",
@@ -330,62 +520,356 @@ export default function CommunityDetailsPage() {
     };
   }, [communityID]);
 
-  // --------------------------------------------------
-  // Community Information
-  // --------------------------------------------------
+  // ==================================================
+  // Publish Draft Community
+  // ==================================================
 
-  const isDrafted =
-    community?.status === "drafted";
+  async function handlePublishCommunity() {
+    if (
+      !community ||
+      !isOwner ||
+      !isDrafted ||
+      authLoading ||
+      managingRef.current
+    ) {
+      return;
+    }
 
-  const accessType = community
-    ? formatAccessType(community)
-    : "";
+    setManagementError("");
 
-  const joinOptions = community
-    ? formatJoinOptions(community)
-    : "";
+    // ----------------------------------------
+    // Validate Required Fields
+    // ----------------------------------------
 
-  // --------------------------------------------------
-  // Navigation
-  // --------------------------------------------------
+    if (
+      !community.communityTitle?.trim() ||
+      !community.categoryID ||
+      !community.communityDescription?.trim() ||
+      !community.stateCode?.trim()
+    ) {
+      setManagementError(
+        "This draft is missing required information. Edit the community before publishing."
+      );
+      return;
+    }
 
-  function handleBack(
-    event: React.MouseEvent<HTMLAnchorElement>
-  ) {
-    event.preventDefault();
+    managingRef.current = true;
+    setManagingCommunity("publishing");
 
-    if (window.history.length > 1) {
-      router.back();
-    } else {
-      router.push(backHref);
+    try {
+      const supabase = getSupabaseClient();
+
+      // ----------------------------------------
+      // Verify Ownership
+      // ----------------------------------------
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) {
+        throw authError;
+      }
+
+      if (
+        !user ||
+        user.id !== community.ownerID
+      ) {
+        throw new Error(
+          "Only the community owner can publish it."
+        );
+      }
+
+      // ----------------------------------------
+      // Publish
+      // ----------------------------------------
+
+      const {
+        data,
+        error: updateError,
+      } = await supabase
+        .from("Community")
+        .update({
+          status: "publicActive",
+        })
+        .eq("communityID", community.communityID)
+        .eq("ownerID", user.id)
+        .eq("status", "drafted")
+        .select("communityID")
+        .maybeSingle();
+
+      if (updateError) {
+        throw updateError;
+      }
+
+      if (!data) {
+        throw new Error(
+          "Unable to publish this community."
+        );
+      }
+
+      setCommunity((previous) =>
+        previous
+          ? {
+              ...previous,
+              status: "publicActive",
+            }
+          : previous
+      );
+
+      router.refresh();
+    } catch (publishError) {
+      setManagementError(
+        publishError instanceof Error
+          ? publishError.message
+          : "Unable to publish community."
+      );
+    } finally {
+      managingRef.current = false;
+      setManagingCommunity(null);
     }
   }
 
-  // --------------------------------------------------
+  // ==================================================
+  // Delete Community
+  // ==================================================
+
+  function handleOpenDeleteConfirm() {
+    if (
+      !community ||
+      !isOwner ||
+      authLoading ||
+      managingRef.current
+    ) {
+      return;
+    }
+
+    setManagementError("");
+    setShowDeleteConfirm(true);
+  }
+
+  function handleCloseDeleteConfirm() {
+    if (!managingRef.current) {
+      setShowDeleteConfirm(false);
+    }
+  }
+
+  async function handleDeleteCommunity() {
+    if (
+      !community ||
+      !isOwner ||
+      !showDeleteConfirm ||
+      authLoading ||
+      managingRef.current
+    ) {
+      return;
+    }
+
+    setManagementError("");
+
+    managingRef.current = true;
+    setManagingCommunity("deleting");
+
+    try {
+      const supabase = getSupabaseClient();
+
+      // ----------------------------------------
+      // Verify Ownership
+      // ----------------------------------------
+
+      const {
+        data: { user },
+        error: authError,
+      } = await supabase.auth.getUser();
+
+      if (authError) {
+        throw authError;
+      }
+
+      if (
+        !user ||
+        user.id !== community.ownerID
+      ) {
+        throw new Error(
+          "Only the community owner can delete it."
+        );
+      }
+
+      // ----------------------------------------
+      // Delete
+      // ----------------------------------------
+
+      const {
+        data,
+        error: deleteError,
+      } = await supabase
+        .from("Community")
+        .delete()
+        .eq("communityID", community.communityID)
+        .eq("ownerID", user.id)
+        .select("communityID")
+        .maybeSingle();
+
+      if (deleteError) {
+        throw deleteError;
+      }
+
+      if (!data) {
+        throw new Error(
+          "Unable to delete this community."
+        );
+      }
+
+      // ----------------------------------------
+      // Return to My Communities
+      // ----------------------------------------
+
+      router.replace(
+        "/communities/my_communities"
+      );
+
+      router.refresh();
+    } catch (deleteError) {
+      setManagementError(
+        deleteError instanceof Error
+          ? deleteError.message
+          : "Unable to delete community."
+      );
+    } finally {
+      managingRef.current = false;
+      setManagingCommunity(null);
+    }
+  }
+
+  // ==================================================
   // Render
-  // --------------------------------------------------
+  // ==================================================
 
   return (
     <main className={styles.page}>
       <div className={styles.container}>
 
-        {/* ----------------------------------------
-            Navigation
-        ---------------------------------------- */}
+        {/* ========================================
+            Navigation and Owner Actions
+        ======================================== */}
 
         <div className={styles.navigation}>
+
+          {/* Back Navigation */}
+
           <Link
             href={backHref}
             className={styles.backLink}
-            onClick={handleBack}
           >
             ← Back to Communities
           </Link>
+
+          {/* Owner Controls */}
+
+          {!loading &&
+            !error &&
+            !authLoading &&
+            isOwner &&
+            (isDrafted || isPublished) && (
+              <div className={styles.ownerActions}>
+
+                {/* Edit Community */}
+
+                <Link
+                  href={`/communities/create_community?edit=${encodeURIComponent(
+                    communityID
+                  )}&from=${from}`}
+                  className={styles.editCommunityButton}
+                  aria-disabled={
+                    !!managingCommunity
+                  }
+                  onClick={(event) => {
+                    if (managingCommunity) {
+                      event.preventDefault();
+                    }
+                  }}
+                >
+                  Edit Community
+                </Link>
+
+                {/* Publish Draft */}
+
+                {isDrafted && (
+                  <button
+                    type="button"
+                    className={
+                      styles.publishCommunityButton
+                    }
+                    onClick={() =>
+                      void handlePublishCommunity()
+                    }
+                    disabled={
+                      !!managingCommunity
+                    }
+                  >
+                    {managingCommunity === "publishing"
+                      ? "Publishing..."
+                      : "Publish Community"}
+                  </button>
+                )}
+
+                {/* Delete Community */}
+
+                <button
+                  type="button"
+                  className={
+                    styles.deleteCommunityButton
+                  }
+                  onClick={
+                    handleOpenDeleteConfirm
+                  }
+                  disabled={
+                    !!managingCommunity
+                  }
+                  aria-label="Delete community"
+                  title="Delete Community"
+                >
+                  <svg
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M3 6h18" />
+                    <path d="M8 6V4h8v2" />
+                    <path d="M19 6l-1 14H6L5 6" />
+                    <path d="M10 10v7" />
+                    <path d="M14 10v7" />
+                  </svg>
+                </button>
+              </div>
+            )}
         </div>
 
-        {/* ----------------------------------------
+        {/* ========================================
+            Management Error
+        ======================================== */}
+
+        {!!managementError && (
+          <p
+            role="alert"
+            className={
+              styles.managementError
+            }
+          >
+            {managementError}
+          </p>
+        )}
+
+        {/* ========================================
             Loading
-        ---------------------------------------- */}
+        ======================================== */}
 
         {loading && (
           <p className={styles.message}>
@@ -393,9 +877,9 @@ export default function CommunityDetailsPage() {
           </p>
         )}
 
-        {/* ----------------------------------------
+        {/* ========================================
             Error
-        ---------------------------------------- */}
+        ======================================== */}
 
         {!loading && error && (
           <p
@@ -406,188 +890,469 @@ export default function CommunityDetailsPage() {
           </p>
         )}
 
-        {/* ----------------------------------------
-            Community Not Found
-        ---------------------------------------- */}
+        {/* ========================================
+            Not Found
+        ======================================== */}
 
-        {!loading && !error && !community && (
-          <div className={styles.emptyState}>
-            <h1>Community Not Found</h1>
+        {!loading &&
+          !error &&
+          !community && (
+            <div className={styles.emptyState}>
+              <h1>
+                Community Not Found
+              </h1>
 
-            <p>
-              This community doesn't exist or
-              is not available to view.
-            </p>
+              <p>
+                This community doesn't exist
+                or is not available to view.
+              </p>
 
-            <Link href={backHref}>
-              Browse Communities
-            </Link>
-          </div>
-        )}
-
-        {/* ----------------------------------------
-            Community Details
-        ---------------------------------------- */}
-
-        {!loading && !error && community && (
-          <>
-
-            {/* ----------------------------------------
-                Community Image
-            ---------------------------------------- */}
-
-            <div className={styles.hero}>
-              {community.communityImageURL?.startsWith(
-                "https://"
-              ) ? (
-                <img
-                  src={community.communityImageURL}
-                  alt={
-                    community.communityTitle ||
-                    "Community photo"
-                  }
-                  className={styles.heroImage}
-                />
-              ) : (
-                <div
-                  className={styles.imagePlaceholder}
-                >
-                  GO OUTSIDE
-                </div>
-              )}
+              <Link href={backHref}>
+                Browse Communities
+              </Link>
             </div>
+          )}
 
-            {/* ----------------------------------------
-                Community Header
-            ---------------------------------------- */}
+        {/* ========================================
+            Community Details
+        ======================================== */}
 
-            <div className={styles.header}>
+        {!loading &&
+          !error &&
+          community && (
+            <>
 
-              {/* Community Header Content */}
+              {/* --------------------------------
+                  Community Image
+              -------------------------------- */}
 
-              <div className={styles.headerContent}>
-
-                {/* Community Title */}
-
-                <h1 className={styles.title}>
-                  {community.communityTitle || "Untitled Community"}
-                </h1>
-
-                {/* Community Owner */}
-
-                <p className={styles.owner}>
-                  Owned by:{" "}
-                  <strong
-                    className={styles.ownerName}
-                  >
-                    {ownerName}
-                  </strong>
-                </p>
-
-                {/* Community Badges */}
-
-                <div className={styles.badges}>
-                  <span
+              <div className={styles.hero}>
+                {community.communityImageURL
+                  ?.startsWith("https://") ? (
+                  <img
+                    src={
+                      community.communityImageURL
+                    }
+                    alt={
+                      community.communityTitle ||
+                      "Community photo"
+                    }
                     className={
-                      community.accessType === "public"
-                        ? styles.publicBadge
-                        : styles.privateBadge
+                      styles.heroImage
+                    }
+                  />
+                ) : (
+                  <div
+                    className={
+                      styles.imagePlaceholder
                     }
                   >
-                    {accessType}
-                  </span>
+                    GO OUTSIDE
+                  </div>
+                )}
+              </div>
 
-                  {isDrafted && (
-                    <span
-                      className={styles.draftBadge}
+              {/* ========================================
+                  Community Header
+              ======================================== */}
+
+              <div className={styles.header}>
+                <div
+                  className={
+                    styles.headerContent
+                  }
+                >
+
+                  {/* Community Title */}
+
+                  <h1 className={styles.title}>
+                    {community.communityTitle ||
+                      "Untitled Community"}
+                  </h1>
+
+                  {/* Community Owner */}
+
+                  <p className={styles.owner}>
+                    Owned by:{" "}
+                    <strong
+                      className={
+                        styles.ownerName
+                      }
                     >
-                      Draft
-                    </span>
-                  )}
+                      {ownerName}
+                    </strong>
+                  </p>
+
+                  {/* --------------------------------
+                      Badges and Membership
+                  -------------------------------- */}
+
+                  <div
+                    className={
+                      styles.communityMembershipRow
+                    }
+                  >
+                    <div className={styles.badges}>
+                      <span
+                        className={
+                          community.accessType ===
+                          "public"
+                            ? styles.publicBadge
+                            : styles.privateBadge
+                        }
+                      >
+                        {community.accessType ===
+                        "public"
+                          ? "Public"
+                          : "Private"}
+                      </span>
+
+                      {isDrafted && (
+                        <span
+                          className={
+                            styles.draftBadge
+                          }
+                        >
+                          Draft
+                        </span>
+                      )}
+                    </div>
+
+                    {isPublished &&
+                      !authLoading && (
+                        <CommunityJoinButton
+                          community={community}
+                        />
+                      )}
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* ----------------------------------------
-                Community Description and Information
-            ---------------------------------------- */}
+              {/* ========================================
+                  Community Hub Navigation
+              ======================================== */}
 
-            <div className={styles.detailsGrid}>
+              {!authLoading && (
+                <CommunityTabs
+                  activeTab={activeTab}
+                  onTabChange={setActiveTab}
+                  isOwner={isOwner}
+                  canViewContent={
+                    canViewContent
+                  }
+                />
+              )}
 
-              {/* Community Description */}
+              {/* ========================================
+                  Overview Tab
+              ======================================== */}
 
-              <section
-                className={styles.descriptionCard}
-              >
-                <h2
-                  className={styles.sectionTitle}
+              {activeTab === "overview" && (
+                <div
+                  className={
+                    styles.detailsGrid
+                  }
                 >
-                  About This Community
-                </h2>
 
-                <p className={styles.description}>
-                  {community.communityDescription ||
-                    "No description has been provided for this community."}
-                </p>
-              </section>
+                  {/* About Community */}
 
-              {/* ----------------------------------------
-                  Community Information
-              ---------------------------------------- */}
+                  <section
+                    className={
+                      styles.descriptionCard
+                    }
+                  >
+                    <h2
+                      className={
+                        styles.sectionTitle
+                      }
+                    >
+                      About This Community
+                    </h2>
 
-              <aside className={styles.infoCard}>
+                    <p
+                      className={
+                        styles.description
+                      }
+                    >
+                      {community.communityDescription ||
+                        "No description has been provided for this community."}
+                    </p>
+                  </section>
 
-                <h2 className={styles.sectionTitle}>
-                  Community Information
-                </h2>
+                  {/* Community Information */}
 
-                {/* ----------------------------------------
-                    Location
-                ---------------------------------------- */}
+                  <aside
+                    className={styles.infoCard}
+                  >
+                    <h2
+                      className={
+                        styles.sectionTitle
+                      }
+                    >
+                      Community Information
+                    </h2>
 
-                <div className={styles.infoRow}>
-                  <span className={styles.infoLabel}>
-                    Location
-                  </span>
+                    {/* Location */}
 
-                  <span className={styles.infoValue}>
-                    {locationName || community.stateCode}
-                  </span>
+                    <div
+                      className={
+                        styles.infoRow
+                      }
+                    >
+                      <span
+                        className={
+                          styles.infoLabel
+                        }
+                      >
+                        Location
+                      </span>
+
+                      <span
+                        className={
+                          styles.infoValue
+                        }
+                      >
+                        {locationName ||
+                          community.stateCode ||
+                          "Not specified"}
+                      </span>
+                    </div>
+
+                    {/* Category */}
+
+                    <div
+                      className={
+                        styles.infoRow
+                      }
+                    >
+                      <span
+                        className={
+                          styles.infoLabel
+                        }
+                      >
+                        Category
+                      </span>
+
+                      <span
+                        className={
+                          styles.infoValue
+                        }
+                      >
+                        {categoryName}
+                      </span>
+                    </div>
+
+                    {/* Created */}
+
+                    <div
+                      className={
+                        styles.infoRow
+                      }
+                    >
+                      <span
+                        className={
+                          styles.infoLabel
+                        }
+                      >
+                        Created
+                      </span>
+
+                      <span
+                        className={
+                          styles.infoValue
+                        }
+                      >
+                        {formatDate(
+                          community.createdAt
+                        )}
+                      </span>
+                    </div>
+                  </aside>
                 </div>
+              )}
 
-                {/* ----------------------------------------
-                    Category
-                ---------------------------------------- */}
+              {/* ========================================
+                  Community Events Tab
+              ======================================== */}
 
-                <div className={styles.infoRow}>
-                  <span className={styles.infoLabel}>
-                    Category
-                  </span>
+              {activeTab === "events" && canViewContent && (
+                <CommunityEvents
+                  communityID={community.communityID}
+                  ownerID={community.ownerID}
+                  isOwner={isOwner}
+                  canViewContent={canViewContent}
+                  isPublished={isPublished}
+                />
+              )}
 
-                  <span className={styles.infoValue}>
-                    {categoryName}
-                  </span>
-                </div>
+              {/* ========================================
+                  Manage Tab - Owner Only
+              ======================================== */}
 
-                {/* ----------------------------------------
-                    Date Created
-                ---------------------------------------- */}
+              {activeTab === "manage" && isOwner && (
+                <CommunityManagement
+                  communityID={community.communityID}
+                  ownerID={community.ownerID}
+                  isOwner={isOwner}
+                  accessType={community.accessType}
+                  allowJoinRequests={community.allowJoinRequests}
+                  allowInviteCodes={community.allowInviteCodes}
+                />
+              )}
 
-                <div className={styles.infoRow}>
-                  <span className={styles.infoLabel}>
-                    Created
-                  </span>
-
-                  <span className={styles.infoValue}>
-                    {formatDate(community.createdAt)}
-                  </span>
-                </div>
-
-              </aside>
-            </div>
-          </>
-        )}
+            </>
+          )}
       </div>
+
+      {/* ========================================
+          Delete Confirmation Modal
+      ======================================== */}
+
+      {showDeleteConfirm &&
+        community && (
+          <div
+            className={styles.modalOverlay}
+            onMouseDown={(event) => {
+              if (
+                event.target ===
+                event.currentTarget
+              ) {
+                handleCloseDeleteConfirm();
+              }
+            }}
+          >
+            <div
+              className={styles.confirmModal}
+              role="alertdialog"
+              aria-modal="true"
+              aria-labelledby={
+                "deleteCommunityTitle"
+              }
+              aria-describedby={
+                "deleteCommunityDescription"
+              }
+            >
+
+              {/* Delete Icon */}
+
+              <div
+                className={
+                  styles.deleteIconContainer
+                }
+                aria-hidden="true"
+              >
+                <svg
+                  width="28"
+                  height="28"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 6h18" />
+                  <path d="M8 6V4h8v2" />
+                  <path d="M19 6l-1 14H6L5 6" />
+                  <path d="M10 10v7" />
+                  <path d="M14 10v7" />
+                </svg>
+              </div>
+
+              {/* Modal Title */}
+
+              <h2
+                id="deleteCommunityTitle"
+                className={
+                  styles.confirmModalTitle
+                }
+              >
+                Delete Community?
+              </h2>
+
+              {/* Modal Description */}
+
+              <p
+                id="deleteCommunityDescription"
+                className={
+                  styles.confirmModalDescription
+                }
+              >
+                Are you sure you want to
+                permanently delete{" "}
+                <strong>
+                  "
+                  {community.communityTitle ||
+                    "Untitled Community"}
+                  "
+                </strong>
+                ?
+
+                <span
+                  className={
+                    styles.deleteWarning
+                  }
+                >
+                  This action cannot be undone.
+                </span>
+              </p>
+
+              {/* Modal Actions */}
+
+              <div
+                className={
+                  styles.confirmModalActions
+                }
+              >
+                <button
+                  type="button"
+                  className={
+                    styles.keepCommunityButton
+                  }
+                  onClick={
+                    handleCloseDeleteConfirm
+                  }
+                  disabled={
+                    !!managingCommunity
+                  }
+                >
+                  Keep Community
+                </button>
+
+                <button
+                  type="button"
+                  className={
+                    styles.confirmDeleteButton
+                  }
+                  onClick={() =>
+                    void handleDeleteCommunity()
+                  }
+                  disabled={
+                    !!managingCommunity
+                  }
+                >
+                  {managingCommunity ===
+                  "deleting"
+                    ? "Deleting..."
+                    : "Delete Community"}
+                </button>
+              </div>
+
+              {/* Modal Error */}
+
+              {!!managementError && (
+                <p
+                  role="alert"
+                  className={
+                    styles.confirmModalError
+                  }
+                >
+                  {managementError}
+                </p>
+              )}
+            </div>
+          </div>
+        )}
     </main>
   );
 }

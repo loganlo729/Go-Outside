@@ -1,3 +1,4 @@
+
 import React, {
   useCallback,
   useMemo,
@@ -22,23 +23,33 @@ import {
 
 import { SafeAreaView } from "react-native-safe-area-context";
 
+// ==================================================
 // Components
+// ==================================================
+
 import CommunitiesNav from "../../../src/components/communities/CommunitiesNav";
+
 import CommunitySection from "../../../src/components/communities/CommunitySection";
 
+// ==================================================
 // Services
+// ==================================================
+
 import {
   getCommunityUserID,
   getMyCommunities,
 } from "../../../src/services/communities";
 
+// ==================================================
 // Types
+// ==================================================
+
 import type {
   CommunityRecord,
 } from "../../../src/types/community";
 
 // ==================================================
-// Component
+// My Communities Screen
 // ==================================================
 
 export default function MyCommunitiesScreen() {
@@ -56,21 +67,27 @@ export default function MyCommunitiesScreen() {
 
   const [search, setSearch] = useState("");
 
-  const [signedIn, setSignedIn] = useState(false);
+  const [signedIn, setSignedIn] =
+    useState(false);
 
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
+  const [loading, setLoading] =
+    useState(true);
+
+  const [refreshing, setRefreshing] =
+    useState(false);
+
   const [error, setError] = useState("");
 
   // ==================================================
-  // Load
+  // Load Communities
   // ==================================================
 
   const load = useCallback(async () => {
     setError("");
 
     try {
-      const userID = await getCommunityUserID();
+      const userID =
+        await getCommunityUserID();
 
       setSignedIn(!!userID);
 
@@ -80,17 +97,24 @@ export default function MyCommunitiesScreen() {
         return;
       }
 
-      const result = await getMyCommunities();
+      const result =
+        await getMyCommunities();
 
       setOwned(result.owned);
       setJoined(result.joined);
     } catch (err) {
       const message =
-        err instanceof Error ? err.message : "";
+        err instanceof Error
+          ? err.message
+          : "";
 
       if (
-        message.toLowerCase().includes("auth session missing") ||
-        message.toLowerCase().includes("session missing")
+        message.toLowerCase().includes(
+          "auth session missing"
+        ) ||
+        message.toLowerCase().includes(
+          "session missing"
+        )
       ) {
         setSignedIn(false);
         setOwned([]);
@@ -98,14 +122,19 @@ export default function MyCommunitiesScreen() {
         setError("");
       } else {
         setError(
-          message || "Unable to load your communities."
+          message ||
+          "Unable to load your communities."
         );
       }
     } finally {
-        setLoading(false);
-        setRefreshing(false);
+      setLoading(false);
+      setRefreshing(false);
     }
   }, []);
+
+  // ==================================================
+  // Reload on Focus
+  // ==================================================
 
   useFocusEffect(
     useCallback(() => {
@@ -115,12 +144,26 @@ export default function MyCommunitiesScreen() {
   );
 
   // ==================================================
+  // Refresh
+  // ==================================================
+
+  function handleRefresh() {
+    if (refreshing) {
+      return;
+    }
+
+    setRefreshing(true);
+    void load();
+  }
+
+  // ==================================================
   // Search
   // ==================================================
 
   const matchesSearch = useCallback(
     (community: CommunityRecord) => {
-      const query = search.trim().toLowerCase();
+      const query =
+        search.trim().toLowerCase();
 
       if (!query) {
         return true;
@@ -131,6 +174,8 @@ export default function MyCommunitiesScreen() {
         community.communityDescription,
         community.locationName,
         community.ownerName,
+        community.stateCode,
+        community.locationID,
       ].some((value) =>
         String(value ?? "")
           .toLowerCase()
@@ -145,7 +190,10 @@ export default function MyCommunitiesScreen() {
   // ==================================================
 
   const joinedCommunities = useMemo(
-    () => joined.filter(matchesSearch),
+    () =>
+      joined.filter(
+        matchesSearch
+      ),
     [joined, matchesSearch]
   );
 
@@ -169,10 +217,18 @@ export default function MyCommunitiesScreen() {
     [owned, matchesSearch]
   );
 
+  // ==================================================
+  // Empty State
+  // ==================================================
+
   const hasCommunities =
     joinedCommunities.length > 0 ||
     ownedCommunities.length > 0 ||
     draftedCommunities.length > 0;
+
+  const hasAnyCommunities =
+    joined.length > 0 ||
+    owned.length > 0;
 
   // ==================================================
   // Render
@@ -183,6 +239,10 @@ export default function MyCommunitiesScreen() {
       style={styles.safeArea}
       edges={["top"]}
     >
+      {/* ========================================
+          Navigation
+      ======================================== */}
+
       <CommunitiesNav active="my_communities" />
 
       <ScrollView
@@ -191,18 +251,23 @@ export default function MyCommunitiesScreen() {
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
-            onRefresh={() => {
-              setRefreshing(true);
-              void load();
-            }}
+            onRefresh={handleRefresh}
+            tintColor="#476F41"
+            colors={["#476F41"]}
           />
         }
       >
+        {/* ========================================
+            Header
+        ======================================== */}
+
         <Text style={styles.heading}>
           My Communities
         </Text>
 
-        {/* Search */}
+        {/* ========================================
+            Search and Create
+        ======================================== */}
 
         <View style={styles.actions}>
           <TextInput
@@ -211,49 +276,82 @@ export default function MyCommunitiesScreen() {
             placeholderTextColor="#8D97A6"
             value={search}
             onChangeText={setSearch}
+            returnKeyType="search"
+            accessibilityLabel="Search your communities"
           />
 
           {signedIn && (
             <Pressable
-              style={styles.createButton}
-              onPress={() => router.push("/communities/create_community")}
+              style={({ pressed }) => [
+                styles.createButton,
+                pressed && styles.pressed,
+              ]}
+              onPress={() =>
+                router.push(
+                  "/communities/create_community"
+                )
+              }
+              accessibilityRole="button"
             >
-              <Text style={styles.createText}>+ Create Community</Text>
+              <Text style={styles.createText}>
+                + Create Community
+              </Text>
             </Pressable>
           )}
         </View>
 
-        {/* Content */}
+        {/* ========================================
+            Content
+        ======================================== */}
 
         {loading ? (
           <ActivityIndicator
-            color="#46988E"
+            color="#476F41"
             size="large"
             style={styles.loading}
           />
         ) : error ? (
-          <Text style={styles.message}>
-            {error}
-          </Text>
-        ) : !signedIn ? (
-        <View style={styles.loginPrompt}>
-          <Text style={styles.loginTitle}>
-            Log in to see your communities
-          </Text>
-
-          <Text style={styles.loginDescription}>
-            View communities you've joined, created, and saved as drafts.
-          </Text>
-
-          <Pressable
-            style={styles.loginButton}
-            onPress={() => router.push("/login_sign_up/login")}
-          >
-            <Text style={styles.loginButtonText}>
-              Log In
+          <View style={styles.feedback}>
+            <Text style={styles.message}>
+              {error}
             </Text>
-          </Pressable>
-        </View>
+
+            <Pressable
+              style={styles.retryButton}
+              onPress={() => {
+                setLoading(true);
+                void load();
+              }}
+            >
+              <Text style={styles.retryText}>
+                Retry
+              </Text>
+            </Pressable>
+          </View>
+        ) : !signedIn ? (
+          <View style={styles.loginPrompt}>
+            <Text style={styles.loginTitle}>
+              Log in to see your communities
+            </Text>
+
+            <Text style={styles.loginDescription}>
+              View communities you've joined,
+              created, and saved as drafts.
+            </Text>
+
+            <Pressable
+              style={styles.loginButton}
+              onPress={() =>
+                router.push(
+                  "/login_sign_up/login"
+                )
+              }
+            >
+              <Text style={styles.loginButtonText}>
+                Log In
+              </Text>
+            </Pressable>
+          </View>
         ) : !hasCommunities ? (
           <View style={styles.emptyState}>
             <Text style={styles.emptyTitle}>
@@ -261,34 +359,57 @@ export default function MyCommunitiesScreen() {
             </Text>
 
             <Text style={styles.emptyDescription}>
-              {search
+              {search.trim()
                 ? "Try adjusting your search."
-                : "You haven't joined or created any communities yet."}
+                : !hasAnyCommunities
+                  ? "You haven't joined or created any communities yet."
+                  : "No communities match your search."}
             </Text>
           </View>
         ) : (
-          <>
-            <CommunitySection
-              title="Joined Communities"
-              communities={joinedCommunities}
-              from="my_communities"
-            />
+          <View style={styles.sections}>
+            {/* ====================================
+                Joined Communities
+            ==================================== */}
 
-            <CommunitySection
-              title="Owned Communities"
-              communities={ownedCommunities}
-              from="my_communities"
-            />
+            {joinedCommunities.length > 0 && (
+              <CommunitySection
+                title="Joined Communities"
+                communities={joinedCommunities}
+                from="my_communities"
+                viewAllSection="joined"
+              />
+            )}
 
-            <CommunitySection
-              title="Drafted Communities"
-              communities={draftedCommunities}
-              from="my_communities"
-            />
-          </>
+            {/* ====================================
+                Owned Communities
+            ==================================== */}
+
+            {ownedCommunities.length > 0 && (
+              <CommunitySection
+                title="Owned Communities"
+                communities={ownedCommunities}
+                from="my_communities"
+                viewAllSection="owned"
+              />
+            )}
+
+            {/* ====================================
+                Drafted Communities
+            ==================================== */}
+
+            {draftedCommunities.length > 0 && (
+              <CommunitySection
+                title="Drafted Communities"
+                communities={draftedCommunities}
+                from="my_communities"
+                viewAllSection="drafted"
+              />
+            )}
+          </View>
         )}
 
-        <View style={{ height: 32 }} />
+        <View style={styles.bottomSpace} />
       </ScrollView>
     </SafeAreaView>
   );
@@ -312,7 +433,7 @@ const styles = StyleSheet.create({
     marginHorizontal: 16,
     marginTop: 24,
     marginBottom: 18,
-    color: "#18232B",
+    color: "#203326",
     fontSize: 28,
     fontWeight: "800",
   },
@@ -325,17 +446,17 @@ const styles = StyleSheet.create({
   search: {
     height: 48,
     paddingHorizontal: 15,
-    backgroundColor: "#F1F3F8",
+    backgroundColor: "#FFFFFF",
     borderWidth: 1,
-    borderColor: "#E2E8EF",
+    borderColor: "#DCE6D8",
     borderRadius: 10,
-    color: "#18232B",
+    color: "#203326",
     fontSize: 14,
   },
 
   createButton: {
     alignSelf: "flex-end",
-    backgroundColor: "#46988E",
+    backgroundColor: "#476F41",
     borderRadius: 9,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -347,8 +468,20 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
+  pressed: {
+    opacity: 0.7,
+  },
+
+  sections: {
+    marginTop: 4,
+  },
+
   loading: {
     marginTop: 45,
+  },
+
+  feedback: {
+    alignItems: "center",
   },
 
   message: {
@@ -357,6 +490,21 @@ const styles = StyleSheet.create({
     textAlign: "center",
     color: "#718079",
     fontSize: 14,
+    lineHeight: 22,
+  },
+
+  retryButton: {
+    marginTop: 16,
+    paddingHorizontal: 22,
+    paddingVertical: 11,
+    borderRadius: 9,
+    backgroundColor: "#476F41",
+  },
+
+  retryText: {
+    color: "#FFFFFF",
+    fontWeight: "800",
+    fontSize: 13,
   },
 
   emptyState: {
@@ -367,7 +515,7 @@ const styles = StyleSheet.create({
   },
 
   emptyTitle: {
-    color: "#18232B",
+    color: "#203326",
     fontSize: 20,
     fontWeight: "800",
     textAlign: "center",
@@ -380,11 +528,6 @@ const styles = StyleSheet.create({
     lineHeight: 21,
   },
 
-
-  // --------------------------------------------------
-  // Logged-Out Community Prompt
-  // --------------------------------------------------
-
   loginPrompt: {
     width: "100%",
     alignItems: "center",
@@ -395,7 +538,7 @@ const styles = StyleSheet.create({
   },
 
   loginTitle: {
-    color: "#18232B",
+    color: "#203326",
     fontSize: 23,
     fontWeight: "800",
     textAlign: "center",
@@ -412,7 +555,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
     paddingVertical: 13,
     paddingHorizontal: 32,
-    backgroundColor: "#5B9D92",
+    backgroundColor: "#476F41",
     borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
@@ -421,6 +564,10 @@ const styles = StyleSheet.create({
   loginButtonText: {
     color: "#FFFFFF",
     fontSize: 16,
-    fontWeight: "700",
+    fontWeight: "800",
+  },
+
+  bottomSpace: {
+    height: 32,
   },
 });

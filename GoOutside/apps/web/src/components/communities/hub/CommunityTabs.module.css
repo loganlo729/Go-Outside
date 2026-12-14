@@ -1,0 +1,76 @@
+
+/* ==================================================
+   COMMUNITY HUB TABS
+================================================== */
+
+.tabs {
+  display: flex;
+  align-items: center;
+  gap: 28px;
+
+  margin: 22px 0 28px;
+  padding: 0 4px;
+
+  border-bottom: 1px solid #dce6d8;
+  overflow-x: auto;
+}
+
+/* --------------------------------------------------
+   Tab Button
+-------------------------------------------------- */
+
+.tab {
+  position: relative;
+  flex-shrink: 0;
+
+  padding: 14px 6px;
+
+  background: transparent;
+  border: none;
+
+  color: #68766a;
+  font-family: inherit;
+  font-size: 15px;
+  font-weight: 600;
+
+  cursor: pointer;
+  white-space: nowrap;
+
+  transition: color 0.2s ease;
+}
+
+.tab:hover {
+  color: #3f793f;
+}
+
+/* --------------------------------------------------
+   Active Tab
+-------------------------------------------------- */
+
+.active {
+  color: #3f793f;
+  font-weight: 800;
+}
+
+.active::after {
+  content: "";
+
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+
+  height: 3px;
+  background: #5b9d92;
+
+  border-radius: 3px 3px 0 0;
+}
+
+/* --------------------------------------------------
+   Focus
+-------------------------------------------------- */
+
+.tab:focus-visible {
+  outline: 2px solid #5b9d92;
+  outline-offset: -3px;
+}

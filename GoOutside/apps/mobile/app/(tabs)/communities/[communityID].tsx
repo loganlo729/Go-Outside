@@ -1,11 +1,16 @@
+
 import React, {
   useCallback,
+  useEffect,
   useState,
 } from "react";
 
+// ==================================================
+// React Native
+// ==================================================
+
 import {
   ActivityIndicator,
-  Alert,
   Image,
   Pressable,
   ScrollView,
@@ -13,6 +18,10 @@ import {
   Text,
   View,
 } from "react-native";
+
+// ==================================================
+// Navigation
+// ==================================================
 
 import {
   useFocusEffect,
@@ -22,53 +31,54 @@ import {
 
 import { SafeAreaView } from "react-native-safe-area-context";
 
+// ==================================================
+// Components
+// ==================================================
 
 import CommunitiesNav from "../../../src/components/communities/CommunitiesNav";
 
+import CommunityJoinButton, {
+  type MembershipStatus,
+} from "../../../src/components/communities/CommunityJoinButton";
+
+// ==================================================
+// Community Hub
+// ==================================================
+
+import CommunityTabs, {
+  type CommunityHubTab,
+} from "../../../src/components/communities/hub/CommunityTabs";
+
+import CommunityOverview from "../../../src/components/communities/hub/CommunityOverview";
+
+import CommunityEvents from "../../../src/components/communities/hub/CommunityEvents";
+
+import CommunityManagement from "../../../src/components/communities/hub/CommunityManagement";
+
+// ==================================================
 // Services
+// ==================================================
+
 import {
   getCommunityByID,
 } from "../../../src/services/communities";
 
-import {
-  getCommunityMembership,
-  joinCommunity,
-  leaveCommunity,
-  requestToJoinCommunity,
-  type CommunityMembershipStatus,
-} from "../../../src/services/communityMembership";
+// ==================================================
+// Supabase
+// ==================================================
 
+import { supabase } from "../../../src/lib/supabase";
+
+// ==================================================
 // Types
+// ==================================================
+
 import type {
   CommunityRecord,
 } from "../../../src/types/community";
 
 // ==================================================
-// Helpers
-// ==================================================
-
-function formatCreatedDate(
-  value: string | null
-): string {
-  if (!value) {
-    return "Not available";
-  }
-
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Not available";
-  }
-
-  return date.toLocaleDateString("en-US", {
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  });
-}
-
-// ==================================================
-// Component
+// Community Details Screen
 // ==================================================
 
 export default function CommunityDetailsScreen() {
@@ -79,6 +89,10 @@ export default function CommunityDetailsScreen() {
       communityID: string;
       from?: string;
     }>();
+
+  // ==================================================
+  // Navigation
+  // ==================================================
 
   const origin =
     from === "my_communities"
@@ -91,63 +105,242 @@ export default function CommunityDetailsScreen() {
       : "/communities/all_communities";
 
   // ==================================================
-  // State
+  // Community State
   // ==================================================
 
   const [community, setCommunity] =
     useState<CommunityRecord | null>(null);
 
+  const [loading, setLoading] =
+    useState(true);
+
+  const [error, setError] =
+    useState("");
+
+  // ==================================================
+  // Authentication and Membership
+  // ==================================================
+
+  const [viewerID, setViewerID] =
+    useState<string | null>(null);
+
+  const [authLoading, setAuthLoading] =
+    useState(true);
+
   const [membershipStatus, setMembershipStatus] =
-    useState<CommunityMembershipStatus>("loggedOut");
-
-  const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] =
-    useState(false);
-
-  const [error, setError] = useState("");
+    useState<MembershipStatus>("loading");
 
   // ==================================================
-  // Load Community
+  // Community Hub
   // ==================================================
 
-  const load = useCallback(async () => {
-    setError("");
+  const [activeTab, setActiveTab] =
+    useState<CommunityHubTab>("overview");
 
-    try {
-      const record = await getCommunityByID(
-        communityID
-      );
+  // ==================================================
+  // Load Current User
+  // ==================================================
 
-      setCommunity(record);
+  useEffect(() => {
+    let active = true;
 
-      if (record) {
-        const membership =
-          await getCommunityMembership(
-            record.communityID,
-            record.ownerID
+    async function loadViewer() {
+      setAuthLoading(true);
+
+      try {
+        const {
+          data: { user },
+          error: authError,
+        } = await supabase.auth.getUser();
+
+        if (authError) {
+          throw authError;
+        }
+
+        if (active) {
+          setViewerID(user?.id ?? null);
+        }
+      } catch (err) {
+        console.error(
+          "Unable to load community viewer:",
+          err
+        );
+
+        if (active) {
+          setViewerID(null);
+        }
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
+      }
+    }
+
+    void loadViewer();
+
+    // ----------------------------------------------
+    // Respond to Login / Logout
+    // ----------------------------------------------
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (_event, session) => {
+        if (active) {
+          setViewerID(
+            session?.user?.id ?? null
+          );
+        }
+      }
+    );
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  // ==================================================
+  // Load Community Details
+  // ==================================================
+
+  const loadCommunity = useCallback(
+    async () => {
+      setError("");
+
+      try {
+        if (!communityID) {
+          throw new Error(
+            "Invalid community ID."
+          );
+        }
+
+        const record =
+          await getCommunityByID(
+            communityID
           );
 
-        setMembershipStatus(
-          membership.status
+        setCommunity(record);
+
+        if (!record) {
+          setError(
+            "Community not found."
+          );
+        }
+      } catch (err) {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load community."
         );
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to load community."
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [communityID]);
+    },
+    [communityID]
+  );
+
+  // ==================================================
+  // Reload on Screen Focus
+  // ==================================================
 
   useFocusEffect(
     useCallback(() => {
       setLoading(true);
-      void load();
-    }, [load])
+
+      void loadCommunity();
+    }, [loadCommunity])
   );
+
+  // ==================================================
+  // Refresh Community from Management
+  // ==================================================
+
+  const handleRefreshCommunity = useCallback(
+    () => {
+      void loadCommunity();
+    },
+    [loadCommunity]
+  );
+
+  // ==================================================
+  // Membership Status Callback
+  // ==================================================
+
+  const handleMembershipChange = useCallback(
+    (status: MembershipStatus) => {
+      setMembershipStatus(status);
+    },
+    []
+  );
+
+  // ==================================================
+  // Ownership and Visibility
+  // ==================================================
+
+  const isOwner =
+    !!community &&
+    !!viewerID &&
+    community.ownerID === viewerID;
+
+  const isMember =
+    membershipStatus === "joined";
+
+  const isDraft =
+    community?.status === "drafted";
+
+  const isPublished =
+    community?.status === "publicActive";
+
+  const isPrivate =
+    community?.accessType === "private";
+
+  // ==================================================
+  // Community Content Permissions
+  // ==================================================
+
+  const canViewContent =
+    !authLoading &&
+    membershipStatus !== "loading" &&
+    (
+      isOwner ||
+      (
+        isPublished &&
+        (
+          !isPrivate ||
+          isMember
+        )
+      )
+    );
+
+  // ==================================================
+  // Reset Inaccessible Tabs
+  // ==================================================
+
+  useEffect(() => {
+    if (
+      activeTab === "manage" &&
+      !authLoading &&
+      !isOwner
+    ) {
+      setActiveTab("overview");
+    }
+
+    if (
+      activeTab === "events" &&
+      !authLoading &&
+      membershipStatus !== "loading" &&
+      !canViewContent
+    ) {
+      setActiveTab("overview");
+    }
+  }, [
+    activeTab,
+    authLoading,
+    membershipStatus,
+    isOwner,
+    canViewContent,
+  ]);
 
   // ==================================================
   // Back Navigation
@@ -162,227 +355,109 @@ export default function CommunityDetailsScreen() {
   }
 
   // ==================================================
-  // Membership Actions
+  // Loading State
   // ==================================================
 
-  async function handleMembershipAction() {
-    if (!community || actionLoading) {
-      return;
-    }
-
-    if (membershipStatus === "loggedOut") {
-      Alert.alert(
-        "Sign In Required",
-        "Please sign in to join this community."
-      );
-      return;
-    }
-
-    if (
-      membershipStatus === "owner" ||
-      membershipStatus === "pending"
-    ) {
-      return;
-    }
-
-    // ----------------------------------------
-    // Confirm Leave
-    // ----------------------------------------
-
-    if (membershipStatus === "member") {
-      Alert.alert(
-        "Leave Community",
-        "Are you sure you want to leave this community?",
-        [
-          {
-            text: "Cancel",
-            style: "cancel",
-          },
-          {
-            text: "Leave",
-            style: "destructive",
-            onPress: () => {
-              void performMembershipAction("leave");
-            },
-          },
-        ]
-      );
-
-      return;
-    }
-
-    // ----------------------------------------
-    // Public Community
-    // ----------------------------------------
-
-    if (community.accessType === "public") {
-      void performMembershipAction("join");
-      return;
-    }
-
-    // ----------------------------------------
-    // Private Community
-    // ----------------------------------------
-
-    if (community.allowJoinRequests) {
-      void performMembershipAction("request");
-    }
-  }
-
-  async function performMembershipAction(
-    action: "join" | "leave" | "request"
-  ) {
-    if (!community) return;
-
-    setActionLoading(true);
-
-    try {
-      switch (action) {
-        case "join":
-          await joinCommunity(
-            community.communityID
-          );
-          break;
-
-        case "leave":
-          await leaveCommunity(
-            community.communityID
-          );
-          break;
-
-        case "request":
-          await requestToJoinCommunity(
-            community.communityID
-          );
-          break;
-      }
-
-      const updated =
-        await getCommunityMembership(
-          community.communityID,
-          community.ownerID
-        );
-
-      setMembershipStatus(updated.status);
-    } catch (err) {
-      Alert.alert(
-        "Unable to Update Membership",
-        err instanceof Error
-          ? err.message
-          : "Please try again."
-      );
-    } finally {
-      setActionLoading(false);
-    }
-  }
-
-  // ==================================================
-  // Membership Button Label
-  // ==================================================
-
-  function getMembershipLabel(): string {
-    if (!community) return "";
-
-    if (membershipStatus === "owner") {
-      return "Community Owner";
-    }
-
-    if (membershipStatus === "member") {
-      return "Leave Community";
-    }
-
-    if (membershipStatus === "pending") {
-      return "Request Pending";
-    }
-
-    if (community.accessType === "public") {
-      return "Join Community";
-    }
-
-    if (community.allowJoinRequests) {
-      return "Request to Join";
-    }
-
-    if (community.allowInviteCodes) {
-      return "Invite Code Required";
-    }
-
-    return "Membership Closed";
-  }
-
-  // ==================================================
-  // Render
-  // ==================================================
-
-  if (loading) {
+  if (loading || authLoading) {
     return (
-      <View style={styles.center}>
-        <ActivityIndicator
-          size="large"
-          color="#46988E"
-        />
-      </View>
-    );
-  }
+      <SafeAreaView
+        style={styles.safeArea}
+        edges={["top"]}
+      >
+        <View style={styles.center}>
+          <ActivityIndicator
+            size="large"
+            color="#476F41"
+          />
 
-  if (error || !community) {
-    return (
-      <SafeAreaView style={styles.center}>
-        <CommunitiesNav active={origin} />
-        <Text style={styles.error}>
-          {error || "Community not found."}
-        </Text>
-
-        <Pressable onPress={handleBack}>
-          <Text style={styles.backText}>
-            ← Back to Communities
+          <Text style={styles.loadingText}>
+            Loading community...
           </Text>
-        </Pressable>
+        </View>
       </SafeAreaView>
     );
   }
 
-  const isPrivate =
-    community.accessType === "private";
+  // ==================================================
+  // Error / Community Not Found
+  // ==================================================
 
-  const isDraft =
-    community.status === "drafted";
+  if (error || !community) {
+    return (
+      <SafeAreaView
+        style={styles.safeArea}
+        edges={["top"]}
+      >
+        <CommunitiesNav active={origin} />
 
-  const membershipDisabled =
-    actionLoading ||
-    membershipStatus === "owner" ||
-    membershipStatus === "pending" ||
-    (
-      isPrivate &&
-      !community.allowJoinRequests &&
-      membershipStatus !== "member"
+        <View style={styles.center}>
+          <Text style={styles.errorText}>
+            {error || "Community not found."}
+          </Text>
+
+          <Pressable
+            onPress={handleBack}
+            accessibilityRole="button"
+          >
+            <Text style={styles.backText}>
+              ← Back to Communities
+            </Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
     );
+  }
+
+  // ==================================================
+  // Community Information
+  // ==================================================
+
+  const communityTitle =
+    community.communityTitle ||
+    "Untitled Community";
+
+  const communityOwner =
+    community.ownerName ||
+    "Unknown";
+
+  // ==================================================
+  // Render
+  // ==================================================
 
   return (
     <SafeAreaView
       style={styles.safeArea}
       edges={["top"]}
     >
+      {/* ========================================
+          Communities Navigation
+      ======================================== */}
+
+      <CommunitiesNav active={origin} />
+
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
       >
-        {/* ----------------------------------------
-            Back
-        ---------------------------------------- */}
+        {/* ========================================
+            Back Navigation
+        ======================================== */}
 
         <Pressable
           onPress={handleBack}
           style={styles.backButton}
+          accessibilityRole="button"
         >
           <Text style={styles.backText}>
             ← Back to Communities
           </Text>
         </Pressable>
 
-        {/* ----------------------------------------
+        {/* ========================================
             Community Image
-        ---------------------------------------- */}
+        ======================================== */}
 
         {community.communityImageURL ? (
           <Image
@@ -400,24 +475,33 @@ export default function CommunityDetailsScreen() {
           </View>
         )}
 
-        {/* ----------------------------------------
+        {/* ========================================
             Community Header
-        ---------------------------------------- */}
+        ======================================== */}
 
         <View style={styles.header}>
+          {/* Title */}
+
           <Text style={styles.title}>
-            {community.communityTitle ||
-              "Untitled Community"}
+            {communityTitle}
           </Text>
+
+          {/* Owner */}
 
           <Text style={styles.owner}>
             Owned by:{" "}
             <Text style={styles.ownerName}>
-              {community.ownerName || "Unknown"}
+              {communityOwner}
             </Text>
           </Text>
 
-          <View style={styles.badges}>
+          {/* ====================================
+              Badges and Membership
+          ==================================== */}
+
+          <View style={styles.membershipRow}>
+            {/* Access Badge */}
+
             <View
               style={[
                 styles.badge,
@@ -437,6 +521,8 @@ export default function CommunityDetailsScreen() {
               </Text>
             </View>
 
+            {/* Draft Badge */}
+
             {isDraft && (
               <View style={styles.draftBadge}>
                 <Text style={styles.draftText}>
@@ -444,128 +530,89 @@ export default function CommunityDetailsScreen() {
                 </Text>
               </View>
             )}
+
+            {/* Membership Control */}
+
+            {isPublished && (
+              <CommunityJoinButton
+                community={community}
+                supabase={supabase}
+                onMembershipChange={
+                  handleMembershipChange
+                }
+              />
+            )}
           </View>
         </View>
 
-        {/* ----------------------------------------
-            About This Community
-        ---------------------------------------- */}
+        {/* ========================================
+            Community Hub Tabs
+        ======================================== */}
 
-        <View style={styles.descriptionCard}>
-          <Text style={styles.sectionTitle}>
-            About This Community
-          </Text>
-
-          <Text style={styles.description}>
-            {community.communityDescription ||
-              "No description has been provided."}
-          </Text>
-        </View>
-
-        {/* ----------------------------------------
-            Community Information
-        ---------------------------------------- */}
-
-        <View style={styles.infoCard}>
-          <Text style={styles.sectionTitle}>
-            Community Information
-          </Text>
-
-          <InfoRow
-            label="Location"
-            value={
-              community.locationName ||
-              "Not selected"
-            }
-          />
-
-          <InfoRow
-            label="Category"
-            value={
-              community.categoryName ||
-              "Uncategorized"
-            }
-          />
-
-          <InfoRow
-            label="Created"
-            value={formatCreatedDate(
-              community.createdAt
-            )}
-            last
+        <View style={styles.tabsContainer}>
+          <CommunityTabs
+            activeTab={activeTab}
+            onChange={setActiveTab}
+            isOwner={isOwner}
+            canViewEvents={canViewContent}
           />
         </View>
 
-        {/* ----------------------------------------
-            Membership
-        ---------------------------------------- */}
+        {/* ========================================
+            Overview Tab
+        ======================================== */}
 
-        {!isDraft && (
-          <Pressable
-            style={[
-              styles.membershipButton,
-              membershipStatus === "member" &&
-                styles.leaveButton,
-              membershipDisabled &&
-                styles.disabledButton,
-            ]}
-            disabled={membershipDisabled}
-            onPress={() =>
-              void handleMembershipAction()
-            }
-          >
-            {actionLoading ? (
-              <ActivityIndicator
-                color="#FFFFFF"
-              />
-            ) : (
-              <Text
-                style={[
-                  styles.membershipText,
-                  membershipStatus === "member" &&
-                    styles.leaveText,
-                ]}
-              >
-                {getMembershipLabel()}
-              </Text>
-            )}
-          </Pressable>
+        {activeTab === "overview" && (
+          <CommunityOverview
+            community={community}
+          />
         )}
 
-        <View style={{ height: 24 }} />
+        {/* ========================================
+            Events Tab
+        ======================================== */}
+
+        {activeTab === "events" &&
+          canViewContent && (
+            <CommunityEvents
+              communityID={
+                community.communityID
+              }
+              ownerID={
+                community.ownerID
+              }
+              isOwner={isOwner}
+              canViewContent={
+                canViewContent
+              }
+              isPublished={
+                isPublished
+              }
+            />
+          )}
+
+        {/* ========================================
+            Manage Tab
+        ======================================== */}
+
+        {activeTab === "manage" &&
+          isOwner && (
+            <CommunityManagement
+              community={community}
+              isOwner={isOwner}
+              onRefreshCommunity={
+                handleRefreshCommunity
+              }
+            />
+          )}
+
+        {/* ========================================
+            Bottom Spacing
+        ======================================== */}
+
+        <View style={styles.bottomSpace} />
       </ScrollView>
     </SafeAreaView>
-  );
-}
-
-// ==================================================
-// Info Row
-// ==================================================
-
-function InfoRow({
-  label,
-  value,
-  last = false,
-}: {
-  label: string;
-  value: string;
-  last?: boolean;
-}) {
-  return (
-    <View
-      style={[
-        styles.infoRow,
-        last && styles.lastInfoRow,
-      ]}
-    >
-      <Text style={styles.infoLabel}>
-        {label}
-      </Text>
-
-      <Text style={styles.infoValue}>
-        {value}
-      </Text>
-    </View>
   );
 }
 
@@ -574,6 +621,10 @@ function InfoRow({
 // ==================================================
 
 const styles = StyleSheet.create({
+  // ==================================================
+  // Page
+  // ==================================================
+
   safeArea: {
     flex: 1,
     backgroundColor: "#F6F8F3",
@@ -584,20 +635,39 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    padding: 16,
+    paddingHorizontal: 16,
+    paddingTop: 16,
+    paddingBottom: 35,
   },
 
   center: {
     flex: 1,
     alignItems: "center",
     justifyContent: "center",
-    backgroundColor: "#F6F8F3",
     padding: 24,
     gap: 18,
   },
 
+  loadingText: {
+    color: "#718079",
+    fontSize: 14,
+  },
+
+  errorText: {
+    color: "#B42318",
+    fontSize: 14,
+    textAlign: "center",
+    lineHeight: 21,
+  },
+
+  // ==================================================
+  // Back Button
+  // ==================================================
+
   backButton: {
+    alignSelf: "flex-start",
     marginBottom: 18,
+    paddingVertical: 4,
   },
 
   backText: {
@@ -606,9 +676,13 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 
+  // ==================================================
+  // Community Image
+  // ==================================================
+
   heroImage: {
     width: "100%",
-    height: 160,
+    height: 180,
     borderRadius: 12,
     backgroundColor: "#E5EDE4",
   },
@@ -628,16 +702,20 @@ const styles = StyleSheet.create({
     fontWeight: "800",
   },
 
+  // ==================================================
+  // Community Header
+  // ==================================================
+
   header: {
     marginTop: 20,
-    marginBottom: 22,
+    marginBottom: 24,
   },
 
   title: {
     color: "#203326",
     fontSize: 27,
     fontWeight: "800",
-    lineHeight: 33,
+    lineHeight: 34,
   },
 
   owner: {
@@ -651,11 +729,21 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 
-  badges: {
+  // ==================================================
+  // Membership
+  // ==================================================
+
+  membershipRow: {
     flexDirection: "row",
-    gap: 8,
-    marginTop: 14,
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: 9,
+    marginTop: 15,
   },
+
+  // ==================================================
+  // Visibility Badge
+  // ==================================================
 
   badge: {
     backgroundColor: "#D7EFEB",
@@ -678,6 +766,10 @@ const styles = StyleSheet.create({
     color: "#64548B",
   },
 
+  // ==================================================
+  // Draft Badge
+  // ==================================================
+
   draftBadge: {
     backgroundColor: "#E8E9E6",
     borderRadius: 7,
@@ -691,97 +783,24 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
 
-  descriptionCard: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderLeftWidth: 4,
-    borderColor: "#DCE6D8",
-    borderLeftColor: "#4C7A45",
-    borderRadius: 12,
-    padding: 19,
-    marginBottom: 16,
-  },
+  // ==================================================
+  // Hub Tabs
+  // ==================================================
 
-  infoCard: {
-    backgroundColor: "#FFFFFF",
-    borderWidth: 1,
-    borderColor: "#DCE6D8",
-    borderRadius: 12,
-    padding: 19,
-  },
-
-  sectionTitle: {
-    color: "#2F6136",
-    fontSize: 18,
-    fontWeight: "800",
-    marginBottom: 14,
-  },
-
-  description: {
-    color: "#425246",
-    fontSize: 14,
-    lineHeight: 23,
-  },
-
-  infoRow: {
-    flexDirection: "row",
-    paddingVertical: 13,
-    borderBottomWidth: 1,
-    borderBottomColor: "#E8EEE5",
-    gap: 12,
-  },
-
-  lastInfoRow: {
-    borderBottomWidth: 0,
-  },
-
-  infoLabel: {
-    width: 90,
-    color: "#638060",
-    fontSize: 12,
-    fontWeight: "700",
-  },
-
-  infoValue: {
-    flex: 1,
-    color: "#263C2C",
-    fontSize: 13,
-    fontWeight: "700",
-  },
-
-  membershipButton: {
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "#4C7A45",
+  tabsContainer: {
+    marginBottom: 20,
     borderRadius: 10,
-    minHeight: 48,
-    marginTop: 20,
-    padding: 12,
-  },
-
-  membershipText: {
-    color: "#FFFFFF",
-    fontSize: 14,
-    fontWeight: "800",
-  },
-
-  leaveButton: {
-    backgroundColor: "#FFFFFF",
+    overflow: "hidden",
     borderWidth: 1,
-    borderColor: "#B42318",
+    borderColor: "#DCE6D8",
   },
 
-  leaveText: {
-    color: "#B42318",
-  },
+  // ==================================================
+  // Footer Spacing
+  // ==================================================
 
-  disabledButton: {
-    opacity: 0.55,
-  },
-
-  error: {
-    color: "#B42318",
-    fontSize: 14,
-    textAlign: "center",
+  bottomSpace: {
+    height: 24,
   },
 });
+

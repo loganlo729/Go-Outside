@@ -25,27 +25,33 @@ export default function CommunitiesNav() {
   const from = searchParams.get("from");
 
   // --------------------------------------------------
-  // My Communities
-  // --------------------------------------------------
-
-  const isMyCommunities =
-    pathname === "/communities/my_communities" ||
-    pathname === "/communities/create_community" ||
-    (
-      pathname.startsWith("/communities/") &&
-      from === "my_communities"
-    );
-
-  // --------------------------------------------------
   // All Communities
   // --------------------------------------------------
 
   const isAllCommunities =
     pathname === "/communities" ||
     pathname === "/communities/all_communities" ||
+    pathname.startsWith("/communities/category/") ||
     (
       pathname.startsWith("/communities/") &&
-      !isMyCommunities
+      !pathname.startsWith("/communities/my_communities") &&
+      !pathname.startsWith("/communities/collections/") &&
+      !pathname.startsWith("/communities/create_community") &&
+      !pathname.startsWith("/communities/category/") &&
+      from !== "my_communities"
+    );
+
+  // --------------------------------------------------
+  // My Communities
+  // --------------------------------------------------
+
+  const isMyCommunities =
+    pathname === "/communities/my_communities" ||
+    pathname.startsWith("/communities/collections/") ||
+    pathname.startsWith("/communities/create_community") ||
+    (
+      pathname.startsWith("/communities/") &&
+      from === "my_communities"
     );
 
   // --------------------------------------------------

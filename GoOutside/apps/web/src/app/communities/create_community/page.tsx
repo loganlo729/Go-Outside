@@ -1,8 +1,14 @@
+
 "use client";
+
+// ==================================================
+// Imports
+// ==================================================
 
 // React
 import {
   useEffect,
+  useRef,
   useState,
   type ChangeEvent,
   type FormEvent,
@@ -10,7 +16,10 @@ import {
 
 // Next.js
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import {
+  useRouter,
+  useSearchParams,
+} from "next/navigation";
 
 // Supabase
 import { getSupabaseClient } from "../../../lib/supabase/client";
@@ -41,48 +50,62 @@ const COMMUNITY_IMAGE_BUCKET = "communities";
 // Types
 // ==================================================
 
-// --------------------------------------------------
-// Category
-// --------------------------------------------------
-
 type CategoryOption = {
   categoryID: string;
   categoryName: string;
 };
 
-// --------------------------------------------------
-// Community Visibility
-// --------------------------------------------------
-
 type Visibility = "public" | "private";
-
-// --------------------------------------------------
-// Private Access
-// --------------------------------------------------
 
 type PrivateAccess = "invite" | "request";
 
-// --------------------------------------------------
-// Save Action
-// --------------------------------------------------
-
 type SaveAction = "drafted" | "publicActive";
+
+type CommunityEditRecord = {
+  communityID: string;
+  ownerID: string;
+  communityTitle: string | null;
+  communityDescription: string | null;
+  categoryID: string | null;
+  stateCode: string | null;
+  locationID: number | null;
+  communityImageURL: string | null;
+  accessType: Visibility;
+  allowJoinRequests: boolean;
+  allowInviteCodes: boolean;
+  status: SaveAction;
+};
 
 // ==================================================
 // Component
 // ==================================================
 
 export default function CreateCommunityPage() {
+  // --------------------------------------------------
+  // Navigation
+  // --------------------------------------------------
+
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  const editCommunityID = searchParams.get("edit");
+  const isEditing = !!editCommunityID;
+
+  const from =
+  searchParams.get("from") === "all_communities"
+    ? "all_communities"
+    : "my_communities";
+
+  const detailsHref = editCommunityID
+  ? `/communities/${editCommunityID}?from=${from}`
+  : "/communities/my_communities";
 
   // ==================================================
   // Community Information
   // ==================================================
 
   const [title, setTitle] = useState("");
-
   const [description, setDescription] = useState("");
-
   const [categoryID, setCategoryID] = useState("");
 
   // ==================================================
@@ -91,11 +114,11 @@ export default function CreateCommunityPage() {
 
   const [stateCode, setStateCode] = useState("");
 
-  const [locationID, setLocationID] = useState<
-    number | null
-  >(null);
+  const [locationID, setLocationID] =
+    useState<number | null>(null);
 
-  const [locationName, setLocationName] = useState("");
+  const [locationName, setLocationName] =
+    useState("");
 
   // ==================================================
   // Visibility
@@ -111,23 +134,40 @@ export default function CreateCommunityPage() {
   // Community Image
   // ==================================================
 
-  const [photo, setPhoto] = useState<File | null>(null);
+  const [photo, setPhoto] =
+    useState<File | null>(null);
 
   const [photoToCrop, setPhotoToCrop] =
     useState<File | null>(null);
 
-  const [photoPreview, setPhotoPreview] = useState("");
+  const [photoPreview, setPhotoPreview] =
+    useState("");
+
+  const [existingImageURL, setExistingImageURL] =
+    useState("");
+
+  const [removeExistingImage, setRemoveExistingImage] =
+    useState(false);
 
   // ==================================================
   // Categories
   // ==================================================
 
-  const [categories, setCategories] = useState<
-    CategoryOption[]
-  >([]);
+  const [categories, setCategories] =
+    useState<CategoryOption[]>([]);
 
   const [categoriesLoading, setCategoriesLoading] =
     useState(true);
+
+  // ==================================================
+  // Edit Mode
+  // ==================================================
+
+  const [originalStatus, setOriginalStatus] =
+    useState<SaveAction | null>(null);
+
+  const isPublishedEdit =
+    isEditing && originalStatus === "publicActive";
 
   // ==================================================
   // Page State
@@ -142,8 +182,69 @@ export default function CreateCommunityPage() {
 
   const saving = savingAction !== null;
 
+
   // ==================================================
-  // Load User and Categories
+  // Unsaved Changes Tracking
+  // ==================================================
+
+  const [showLeaveConfirm, setShowLeaveConfirm] =
+    useState(false);
+
+  const initialFormRef = useRef<string | null>(null);
+
+  // Take a snapshot of all editable fields.
+  const currentForm = JSON.stringify({
+    title,
+    description,
+    categoryID,
+    stateCode,
+    locationID,
+    locationName,
+    visibility,
+    privateAccess,
+  });
+
+  // Capture the original values after the form loads.
+  // This works for both creating and editing.
+  useEffect(() => {
+    if (!loading && initialFormRef.current === null && !error) {
+      initialFormRef.current = currentForm;
+    }
+  }, [loading, currentForm, error]);
+
+  const hasUnsavedChanges =
+    initialFormRef.current !== null &&
+    (
+      currentForm !== initialFormRef.current ||
+      photo !== null ||
+      (removeExistingImage && !!existingImageURL)
+    );
+
+  // ==================================================
+  // Go Back
+  // ==================================================
+
+  function handleGoBack(
+    event: React.MouseEvent<HTMLAnchorElement>
+  ) {
+    if (saving) {
+      event.preventDefault();
+      return;
+    }
+
+    if (hasUnsavedChanges) {
+      event.preventDefault();
+      setShowLeaveConfirm(true);
+    }
+  }
+
+  function handleDiscardChanges() {
+    setShowLeaveConfirm(false);
+    router.push(detailsHref);
+  }
+
+  // ==================================================
+  // Load User, Categories, and Existing Community
   // ==================================================
 
   useEffect(() => {
@@ -152,9 +253,13 @@ export default function CreateCommunityPage() {
     async function load() {
       const supabase = getSupabaseClient();
 
+      setLoading(true);
+      setCategoriesLoading(true);
+      setError("");
+
       try {
         // ----------------------------------------
-        // Authenticated User
+        // Authenticate User
         // ----------------------------------------
 
         const {
@@ -168,19 +273,21 @@ export default function CreateCommunityPage() {
 
         if (!user) {
           throw new Error(
-            "You must be signed in to create a community."
+            "You must be signed in to create or edit a community."
           );
         }
 
         // ----------------------------------------
-        // Categories
+        // Load Categories
         // ----------------------------------------
 
-        const { data, error: categoryError } =
-          await supabase
-            .from("Category")
-            .select("categoryID, categoryName")
-            .order("categoryName");
+        const {
+          data: categoryData,
+          error: categoryError,
+        } = await supabase
+          .from("Category")
+          .select("categoryID, categoryName")
+          .order("categoryName");
 
         if (categoryError) {
           throw categoryError;
@@ -188,14 +295,142 @@ export default function CreateCommunityPage() {
 
         if (!active) return;
 
-        setCategories(data ?? []);
-      } catch (err) {
+        setCategories(categoryData ?? []);
+        setCategoriesLoading(false);
+
+        // ----------------------------------------
+        // New Community
+        // ----------------------------------------
+
+        if (!editCommunityID) {
+          setOriginalStatus(null);
+          return;
+        }
+
+        // ----------------------------------------
+        // Load Community Being Edited
+        // ----------------------------------------
+
+        const {
+          data: communityData,
+          error: communityError,
+        } = await supabase
+          .from("Community")
+          .select("*")
+          .eq("communityID", editCommunityID)
+          .eq("ownerID", user.id)
+          .maybeSingle();
+
+        if (communityError) {
+          throw communityError;
+        }
+
+        if (!communityData) {
+          throw new Error(
+            "Community not found or you do not have permission to edit it."
+          );
+        }
+
         if (!active) return;
 
+        const community =
+          communityData as CommunityEditRecord;
+
+        // ----------------------------------------
+        // Existing Community Information
+        // ----------------------------------------
+
+        setTitle(community.communityTitle ?? "");
+
+        setDescription(
+          community.communityDescription ?? ""
+        );
+
+        setCategoryID(community.categoryID ?? "");
+
+        // ----------------------------------------
+        // Existing Location
+        // ----------------------------------------
+
+        setStateCode(community.stateCode ?? "");
+        setLocationID(community.locationID ?? null);
+        setLocationName("");
+
+        // ----------------------------------------
+        // Existing Visibility
+        // ----------------------------------------
+
+        setVisibility(
+          community.accessType === "private"
+            ? "private"
+            : "public"
+        );
+
+        setPrivateAccess(
+          community.allowJoinRequests
+            ? "request"
+            : "invite"
+        );
+
+        // ----------------------------------------
+        // Existing Image
+        // ----------------------------------------
+
+        setPhoto(null);
+        setPhotoToCrop(null);
+
+        setExistingImageURL(
+          community.communityImageURL ?? ""
+        );
+
+        setRemoveExistingImage(false);
+
+        // ----------------------------------------
+        // Existing Status
+        // ----------------------------------------
+
+        setOriginalStatus(
+          community.status === "publicActive"
+            ? "publicActive"
+            : "drafted"
+        );
+
+        // ----------------------------------------
+        // Load Existing City Name
+        // ----------------------------------------
+
+        if (community.locationID != null) {
+          const {
+            data: locationData,
+            error: locationError,
+          } = await supabase
+            .from("Location")
+            .select("locationName")
+            .eq("id", community.locationID)
+            .maybeSingle();
+
+          if (locationError) {
+            throw locationError;
+          }
+
+          if (!active) return;
+
+          setLocationName(
+            locationData?.locationName ?? ""
+          );
+        }
+      } catch (loadError) {
+        if (!active) return;
+
+        console.error(
+          "Unable to load community form:",
+          loadError
+        );
+
         setError(
-          err instanceof Error
-            ? err.message
-            : "Unable to load community creation form."
+          loadError instanceof Error
+            ? loadError.message
+            : "Unable to load community form."
         );
       } finally {
         if (active) {
@@ -210,17 +445,30 @@ export default function CreateCommunityPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [editCommunityID]);
 
   // ==================================================
   // Community Image Preview
   // ==================================================
 
   useEffect(() => {
+    // ----------------------------------------
+    // Existing Image
+    // ----------------------------------------
+
     if (!photo) {
-      setPhotoPreview("");
+      setPhotoPreview(
+        removeExistingImage
+          ? ""
+          : existingImageURL
+      );
+
       return;
     }
+
+    // ----------------------------------------
+    // Newly Selected Image
+    // ----------------------------------------
 
     const url = URL.createObjectURL(photo);
 
@@ -229,7 +477,11 @@ export default function CreateCommunityPage() {
     return () => {
       URL.revokeObjectURL(url);
     };
-  }, [photo]);
+  }, [
+    photo,
+    existingImageURL,
+    removeExistingImage,
+  ]);
 
   // ==================================================
   // Image Handlers
@@ -271,6 +523,8 @@ export default function CreateCommunityPage() {
   function handleApplyCrop(croppedFile: File) {
     setPhoto(croppedFile);
     setPhotoToCrop(null);
+
+    setRemoveExistingImage(false);
     setError("");
   }
 
@@ -281,6 +535,9 @@ export default function CreateCommunityPage() {
   function handleRemovePhoto() {
     setPhoto(null);
     setPhotoToCrop(null);
+    setPhotoPreview("");
+
+    setRemoveExistingImage(true);
   }
 
   // ==================================================
@@ -328,11 +585,7 @@ export default function CreateCommunityPage() {
   // ==================================================
 
   async function handleSave(action: SaveAction) {
-    if (
-      saving ||
-      loading ||
-      photoToCrop
-    ) {
+    if (saving || loading || photoToCrop) {
       return;
     }
 
@@ -343,8 +596,8 @@ export default function CreateCommunityPage() {
     // --------------------------------------------------
 
     const cleanTitle = title.trim();
-
     const cleanDescription = description.trim();
+
 
     // --------------------------------------------------
     // Title Validation
@@ -377,10 +630,21 @@ export default function CreateCommunityPage() {
     }
 
     // --------------------------------------------------
+    // Determine Next Status
+    // --------------------------------------------------
+
+    // Published communities must remain published.
+
+    const nextStatus: SaveAction =
+      originalStatus === "publicActive"
+        ? "publicActive"
+        : action;
+
+    // --------------------------------------------------
     // Publishing Validation
     // --------------------------------------------------
 
-    if (action === "publicActive") {
+    if (nextStatus === "publicActive") {
       if (!categoryID) {
         setError("Please select a category.");
         return;
@@ -412,16 +676,18 @@ export default function CreateCommunityPage() {
       !isPublic && privateAccess === "invite";
 
     // --------------------------------------------------
-    // Save
+    // Begin Save
     // --------------------------------------------------
 
-    setSavingAction(action);
+    setSavingAction(nextStatus);
 
     const supabase = getSupabaseClient();
 
+    let uploadedImagePath: string | null = null;
+
     try {
       // ----------------------------------------
-      // Authenticated User
+      // Authenticate User
       // ----------------------------------------
 
       const {
@@ -435,35 +701,90 @@ export default function CreateCommunityPage() {
 
       if (!user) {
         throw new Error(
-          "You must be signed in to create a community."
+          "You must be signed in to save a community."
         );
       }
 
-      // ----------------------------------------
-      // Generate Community ID
-      // ----------------------------------------
-
-      const communityID = crypto.randomUUID();
+      
 
       // ----------------------------------------
-      // Upload Community Image
+      // Community ID
       // ----------------------------------------
 
-      let communityImageURL: string | null = null;
+      // Reuse the ID when editing.
+      // Generate a new ID only when creating.
 
-      let uploadedImagePath: string | null = null;
+      const communityID =
+        editCommunityID ?? crypto.randomUUID();
+
+      // ----------------------------------------
+      // Existing Community Validation
+      // ----------------------------------------
+
+      let currentStatus: SaveAction | null = null;
+
+      if (isEditing) {
+        const {
+          data: existingCommunity,
+          error: lookupError,
+        } = await supabase
+          .from("Community")
+          .select("communityID, status")
+          .eq("communityID", communityID)
+          .eq("ownerID", user.id)
+          .maybeSingle();
+
+        if (lookupError) {
+          throw lookupError;
+        }
+
+        if (!existingCommunity) {
+          throw new Error(
+            "Community not found or you do not have permission to edit it."
+          );
+        }
+
+        currentStatus =
+          existingCommunity.status as SaveAction;
+
+        if (
+          currentStatus === "publicActive" &&
+          nextStatus !== "publicActive"
+        ) {
+          throw new Error(
+            "Published communities cannot be unpublished."
+          );
+        }
+      }
+
+      // ----------------------------------------
+      // Determine Community Image
+      // ----------------------------------------
+
+      let communityImageURL: string | null =
+        isEditing && !removeExistingImage
+          ? existingImageURL || null
+          : null;
+
+      // ----------------------------------------
+      // Upload New Image
+      // ----------------------------------------
 
       if (photo) {
-        const imagePath =
-          `${user.id}/${communityID}/community.jpg`;
+        // Use a unique filename to avoid overwriting
+        // the original image before saving succeeds.
 
-        const { error: uploadError } =
-          await supabase.storage
-            .from(COMMUNITY_IMAGE_BUCKET)
-            .upload(imagePath, photo, {
-              contentType: "image/jpeg",
-              upsert: false,
-            });
+        const imagePath =
+          `${user.id}/${communityID}/${crypto.randomUUID()}.jpg`;
+
+        const {
+          error: uploadError,
+        } = await supabase.storage
+          .from(COMMUNITY_IMAGE_BUCKET)
+          .upload(imagePath, photo, {
+            contentType: "image/jpeg",
+            upsert: false,
+          });
 
         if (uploadError) {
           throw uploadError;
@@ -471,10 +792,11 @@ export default function CreateCommunityPage() {
 
         uploadedImagePath = imagePath;
 
-        const { data: publicURLData } =
-          supabase.storage
-            .from(COMMUNITY_IMAGE_BUCKET)
-            .getPublicUrl(imagePath);
+        const {
+          data: publicURLData,
+        } = supabase.storage
+          .from(COMMUNITY_IMAGE_BUCKET)
+          .getPublicUrl(imagePath);
 
         communityImageURL =
           publicURLData.publicUrl;
@@ -484,11 +806,7 @@ export default function CreateCommunityPage() {
       // Community Data
       // ----------------------------------------
 
-      const communityData = {
-        communityID,
-
-        ownerID: user.id,
-
+      const communityFields = {
         communityTitle: cleanTitle,
 
         communityDescription:
@@ -508,67 +826,120 @@ export default function CreateCommunityPage() {
 
         allowInviteCodes,
 
-        status: action,
+        status: nextStatus,
       };
 
       // ----------------------------------------
-      // Insert Community
+      // Update Existing Community
       // ----------------------------------------
 
-      const { error: createError } =
-        await supabase
+      if (isEditing) {
+        const {
+        data: updatedCommunity,
+        error: updateError,
+        } = await supabase
           .from("Community")
-          .insert(communityData);
+          .update(communityFields)
+          .eq("communityID", communityID)
+          .eq("ownerID", user.id)
+          .select("communityID, status")
+          .maybeSingle();
 
-      if (createError) {
-        // Remove an uploaded image when the
-        // community insert fails.
-
-        if (uploadedImagePath) {
-          const { error: cleanupError } =
-            await supabase.storage
-              .from(COMMUNITY_IMAGE_BUCKET)
-              .remove([uploadedImagePath]);
-
-          if (cleanupError) {
-            console.error(
-              "Unable to remove orphaned image:",
-              cleanupError
-            );
-          }
+        if (updateError) {
+          throw updateError;
         }
 
-        throw createError;
+        if (!updatedCommunity) {
+          throw new Error(
+            "No community was updated. Check the Community UPDATE and SELECT policies in Supabase."
+          );
+        }
+      } else {
+        // ----------------------------------------
+        // Create New Community
+        // ----------------------------------------
+
+        const {
+          error: createError,
+        } = await supabase
+          .from("Community")
+          .insert({
+            communityID,
+            ownerID: user.id,
+            ...communityFields,
+          });
+
+        if (createError) {
+          throw createError;
+        }
       }
 
       // ----------------------------------------
-      // Redirect
+      // Redirect to Community Details
       // ----------------------------------------
 
       router.replace(
-        `/communities/${communityID}?from=my_communities`
+        `/communities/${communityID}?from=${from}`
       );
 
       router.refresh();
-    } catch (err) {
-        console.error("Community save failed:", err);
+    } catch (saveError) {
+      // --------------------------------------------------
+      // Clean Up Newly Uploaded Image on Failure
+      // --------------------------------------------------
 
-        let errorMessage = "Unable to save community.";
+      if (uploadedImagePath) {
+        const { error: cleanupError } =
+          await supabase.storage
+            .from(COMMUNITY_IMAGE_BUCKET)
+            .remove([uploadedImagePath]);
 
-        if (
-            err !== null &&
-            typeof err === "object" &&
-            "message" in err &&
-            typeof err.message === "string"
-        ) {
-            errorMessage = err.message;
+        if (cleanupError) {
+          console.error(
+            "Unable to clean up uploaded image:",
+            cleanupError
+          );
         }
+      }
 
-        setError(errorMessage);
-        } finally {
-        setSavingAction(null);
-        }
+      // --------------------------------------------------
+      // Extract Supabase Error Details
+      // --------------------------------------------------
+
+      const details =
+        saveError !== null &&
+        typeof saveError === "object"
+          ? (saveError as {
+              message?: string;
+              details?: string;
+              hint?: string;
+              code?: string;
+            })
+          : null;
+
+      console.error("Community save failed:", {
+        message: details?.message,
+        details: details?.details,
+        hint: details?.hint,
+        code: details?.code,
+        originalError: saveError,
+      });
+
+      // --------------------------------------------------
+      // Display Actual Error
+      // --------------------------------------------------
+
+      setError(
+        details?.message ||
+          (typeof saveError === "string"
+            ? saveError
+            : "Unable to save community.")
+      );
+    } finally {
+      setSavingAction(null);
+    }
   }
+
 
   // ==================================================
   // Render
@@ -589,20 +960,25 @@ export default function CreateCommunityPage() {
             </p>
 
             <h1 className={styles.title}>
-              Create a Community
+              {isEditing
+                ? "Edit Community"
+                : "Create a Community"}
             </h1>
 
             <p className={styles.subtitle}>
-              Bring people together around shared
-              interests, activities, and experiences.
+              {isEditing
+                ? "Update your community's information and settings."
+                : "Bring people together around shared interests, activities, and experiences."}
             </p>
           </div>
 
           <Link
-            href="/communities/my_communities"
+            href={detailsHref}
             className={styles.backLink}
+            onClick={handleGoBack}
+            aria-disabled={saving}
           >
-            ← Back to Communities
+            ← Go Back
           </Link>
         </div>
 
@@ -612,9 +988,10 @@ export default function CreateCommunityPage() {
 
         <form
           className={styles.form}
-          onSubmit={(event: FormEvent<HTMLFormElement>) => {
+          onSubmit={(
+            event: FormEvent<HTMLFormElement>
+          ) => {
             event.preventDefault();
-
             void handleSave("publicActive");
           }}
         >
@@ -632,7 +1009,10 @@ export default function CreateCommunityPage() {
                 className={styles.label}
                 htmlFor="communityTitle"
               >
-                Community Title <span className={styles.required}>*</span>
+                Community Title{" "}
+                <span className={styles.required}>
+                  *
+                </span>
               </label>
 
               <input
@@ -645,6 +1025,7 @@ export default function CreateCommunityPage() {
                 }
                 maxLength={MAX_TITLE_LENGTH}
                 placeholder="Enter community name"
+                disabled={loading || saving}
               />
 
               <div className={styles.fieldFooter}>
@@ -665,7 +1046,10 @@ export default function CreateCommunityPage() {
                 className={styles.label}
                 htmlFor="communityCategory"
               >
-                Category <span className={styles.required}>*</span>
+                Category{" "}
+                <span className={styles.required}>
+                  *
+                </span>
               </label>
 
               <select
@@ -675,7 +1059,11 @@ export default function CreateCommunityPage() {
                 onChange={(event) =>
                   setCategoryID(event.target.value)
                 }
-                disabled={categoriesLoading}
+                disabled={
+                  categoriesLoading ||
+                  loading ||
+                  saving
+                }
               >
                 <option value="">
                   {categoriesLoading
@@ -708,7 +1096,10 @@ export default function CreateCommunityPage() {
               className={styles.label}
               htmlFor="communityDescription"
             >
-              Community Description <span className={styles.required}>*</span>
+              Community Description{" "}
+              <span className={styles.required}>
+                *
+              </span>
             </label>
 
             <textarea
@@ -721,6 +1112,7 @@ export default function CreateCommunityPage() {
               maxLength={MAX_DESCRIPTION_LENGTH}
               rows={4}
               placeholder="Describe your community, its purpose, and what members can expect..."
+              disabled={loading || saving}
             />
 
             <div className={styles.fieldFooter}>
@@ -729,7 +1121,8 @@ export default function CreateCommunityPage() {
               </span>
 
               <span>
-                {description.length}/{MAX_DESCRIPTION_LENGTH}
+                {description.length}/
+                {MAX_DESCRIPTION_LENGTH}
               </span>
             </div>
           </div>
@@ -751,14 +1144,16 @@ export default function CreateCommunityPage() {
             </div>
 
             <div className={styles.locationContainer}>
-              <LocationPicker
-                idPrefix="community"
-                stateCode={stateCode}
-                locationId={locationID}
-                locationName={locationName}
-                onStateChange={handleStateChange}
-                onSelect={handleLocationSelect}
-              />
+              {!loading && (
+                <LocationPicker
+                  idPrefix="community"
+                  stateCode={stateCode}
+                  locationId={locationID}
+                  locationName={locationName}
+                  onStateChange={handleStateChange}
+                  onSelect={handleLocationSelect}
+                />
+              )}
             </div>
           </section>
 
@@ -769,7 +1164,7 @@ export default function CreateCommunityPage() {
           <section className={styles.section}>
             <div className={styles.sectionHeader}>
               <h2 className={styles.sectionTitle}>
-                Community Image <span className={styles.required}>*</span>
+                Community Image
               </h2>
 
               <p className={styles.sectionDescription}>
@@ -802,7 +1197,7 @@ export default function CreateCommunityPage() {
                         type="file"
                         accept="image/*"
                         onChange={handlePhotoChange}
-                        disabled={saving}
+                        disabled={loading || saving}
                         className={styles.hiddenInput}
                       />
                     </label>
@@ -811,7 +1206,7 @@ export default function CreateCommunityPage() {
                       type="button"
                       className={styles.removeImageButton}
                       onClick={handleRemovePhoto}
-                      disabled={saving}
+                      disabled={loading || saving}
                     >
                       Remove Photo
                     </button>
@@ -844,7 +1239,7 @@ export default function CreateCommunityPage() {
                     type="file"
                     accept="image/*"
                     onChange={handlePhotoChange}
-                    disabled={saving}
+                    disabled={loading || saving}
                     className={styles.hiddenInput}
                   />
                 </label>
@@ -890,6 +1285,7 @@ export default function CreateCommunityPage() {
                   onChange={() =>
                     handleVisibilityChange("public")
                   }
+                  disabled={loading || saving}
                 />
 
                 <div>
@@ -918,13 +1314,15 @@ export default function CreateCommunityPage() {
                   onChange={() =>
                     handleVisibilityChange("private")
                   }
+                  disabled={loading || saving}
                 />
 
                 <div>
                   <strong>Private</strong>
 
                   <p>
-                    Control membership through invitations or join requests.
+                    Control membership through invitations
+                    or join requests.
                   </p>
                 </div>
               </label>
@@ -944,9 +1342,7 @@ export default function CreateCommunityPage() {
 
                   {/* Invite Only */}
 
-                  <label
-                    className={styles.radioOption}
-                  >
+                  <label className={styles.radioOption}>
                     <input
                       type="radio"
                       name="privateAccess"
@@ -957,6 +1353,7 @@ export default function CreateCommunityPage() {
                       onChange={() =>
                         setPrivateAccess("invite")
                       }
+                      disabled={loading || saving}
                     />
 
                     <div>
@@ -965,16 +1362,15 @@ export default function CreateCommunityPage() {
                       </strong>
 
                       <p>
-                        Users need a valid invitation code to join.
+                        Users need a valid invitation code
+                        to join.
                       </p>
                     </div>
                   </label>
 
                   {/* Request to Join */}
 
-                  <label
-                    className={styles.radioOption}
-                  >
+                  <label className={styles.radioOption}>
                     <input
                       type="radio"
                       name="privateAccess"
@@ -985,6 +1381,7 @@ export default function CreateCommunityPage() {
                       onChange={() =>
                         setPrivateAccess("request")
                       }
+                      disabled={loading || saving}
                     />
 
                     <div>
@@ -993,7 +1390,9 @@ export default function CreateCommunityPage() {
                       </strong>
 
                       <p>
-                        Users can request access. The community owner must approve membership requests.
+                        Users can request access. The
+                        community owner must approve
+                        membership requests.
                       </p>
                     </div>
                   </label>
@@ -1024,7 +1423,7 @@ export default function CreateCommunityPage() {
             {/* Cancel */}
 
             <Link
-              href="/communities/my_communities"
+              href={detailsHref}
               className={styles.cancelButton}
               aria-disabled={saving}
               onClick={(event) => {
@@ -1036,26 +1435,34 @@ export default function CreateCommunityPage() {
               Cancel
             </Link>
 
-            {/* Save as Draft */}
+            {/* ------------------------------------
+                Save Draft
+            ------------------------------------ */}
 
-            <button
-              type="button"
-              className={styles.draftButton}
-              disabled={
-                loading ||
-                saving ||
-                !!photoToCrop
-              }
-              onClick={() =>
-                void handleSave("drafted")
-              }
-            >
-              {savingAction === "drafted"
-                ? "Saving Draft..."
-                : "Save as Draft"}
-            </button>
+            {!isPublishedEdit && (
+              <button
+                type="button"
+                className={styles.draftButton}
+                disabled={
+                  loading ||
+                  saving ||
+                  !!photoToCrop
+                }
+                onClick={() =>
+                  void handleSave("drafted")
+                }
+              >
+                {savingAction === "drafted"
+                  ? "Saving Draft..."
+                  : isEditing
+                    ? "Save Draft"
+                    : "Save as Draft"}
+              </button>
+            )}
 
-            {/* Publish Community */}
+            {/* ------------------------------------
+                Publish or Save Changes
+            ------------------------------------ */}
 
             <button
               type="submit"
@@ -1067,8 +1474,12 @@ export default function CreateCommunityPage() {
               }
             >
               {savingAction === "publicActive"
-                ? "Publishing..."
-                : "Publish Community"}
+                ? isPublishedEdit
+                  ? "Saving Changes..."
+                  : "Publishing..."
+                : isPublishedEdit
+                  ? "Save Changes"
+                  : "Publish Community"}
             </button>
           </div>
         </form>
@@ -1086,6 +1497,74 @@ export default function CreateCommunityPage() {
             setPhotoToCrop(null)
           }
         />
+      )}
+
+      {/* ==================================================
+          Unsaved Changes Warning
+      ================================================== */}
+
+      {showLeaveConfirm && (
+        <div
+          className={styles.modalOverlay}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) {
+              setShowLeaveConfirm(false);
+            }
+          }}
+        >
+          <div
+            className={styles.confirmModal}
+            role="alertdialog"
+            aria-modal="true"
+            aria-labelledby="unsavedChangesTitle"
+            aria-describedby="unsavedChangesDescription"
+          >
+            <button
+              type="button"
+              className={styles.modalClose}
+              onClick={() => setShowLeaveConfirm(false)}
+              aria-label="Close warning"
+            >
+              ×
+            </button>
+
+            <div className={styles.warningIcon} aria-hidden="true">
+              <svg
+                width="23"
+                height="23"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M10.3 3.9 2.5 17.4A2 2 0 0 0 4.2 20h15.6a2 2 0 0 0 1.7-2.6L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                <path d="M12 9v4" />
+                <path d="M12 17h.01" />
+              </svg>
+            </div>
+
+            <h2
+              id="unsavedChangesTitle"
+              className={styles.confirmModalTitle}
+            >
+              Unsaved Changes
+            </h2>
+
+            <p
+              id="unsavedChangesDescription"
+              className={styles.confirmModalDescription}
+            >
+              Your changes haven't been saved.
+            </p>
+
+            <p className={styles.warningInstructions}>
+              Use the save buttons at the bottom of the page
+              to keep your changes.
+            </p>
+          </div>
+        </div>
       )}
     </main>
   );

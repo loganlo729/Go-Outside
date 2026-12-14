@@ -1,0 +1,219 @@
+
+/* ==================================================
+   COMMUNITY MEMBERSHIP BUTTON
+================================================== */
+
+.wrapper {
+  position: relative;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  min-width: 0;
+}
+
+.joinButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  min-height: 36px;
+  padding: 8px 14px;
+
+  background: #ffffff;
+  border: 1px solid #476f41;
+  border-radius: 9px;
+
+  color: #476f41;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease;
+}
+
+.joinButton:hover:not(:disabled) {
+  background: #edf4eb;
+}
+
+.joinedButton {
+  background: #476f41;
+  border-color: #476f41;
+  color: #ffffff;
+}
+
+.joinedButton:hover:not(:disabled) {
+  background: #385b34;
+  border-color: #385b34;
+}
+
+.joinButton:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.error {
+  max-width: 220px;
+  margin: 0;
+  color: #b42318;
+  font-size: 11px;
+  text-align: right;
+}
+
+/* ==================================================
+   MODAL
+================================================== */
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 20px;
+  background: rgba(22, 35, 25, 0.55);
+  backdrop-filter: blur(3px);
+}
+
+.modal {
+  position: relative;
+  width: 100%;
+  max-width: 420px;
+  padding: 32px;
+
+  background: #ffffff;
+  border-radius: 16px;
+  border: 1px solid #dce6d8;
+
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.2);
+  box-sizing: border-box;
+  text-align: center;
+}
+
+.closeButton {
+  position: absolute;
+  top: 10px;
+  right: 12px;
+
+  width: 32px;
+  height: 32px;
+
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+
+  color: #708071;
+  font-size: 25px;
+  cursor: pointer;
+}
+
+.closeButton:hover {
+  background: #f1f4ef;
+}
+
+.modalTitle {
+  margin: 6px 0 12px;
+  color: #203326;
+  font-size: 23px;
+  font-weight: 800;
+}
+
+.modalDescription {
+  margin: 0 0 24px;
+  color: #63715f;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.modalDescription strong {
+  color: #203326;
+}
+
+.codeInput {
+  width: 100%;
+  height: 46px;
+  padding: 12px 14px;
+
+  border: 1px solid #cad9c8;
+  border-radius: 9px;
+  background: #f8faf6;
+
+  font-family: inherit;
+  font-size: 15px;
+  color: #203326;
+  box-sizing: border-box;
+}
+
+.codeInput:focus {
+  outline: 2px solid #5b9d92;
+  outline-offset: 2px;
+}
+
+.modalError {
+  margin: 12px 0 0;
+  color: #b42318;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.modalActions {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.cancelButton,
+.confirmButton,
+.leaveButton {
+  flex: 1;
+  min-height: 44px;
+  padding: 10px 14px;
+
+  border-radius: 9px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.cancelButton {
+  color: #38573a;
+  background: #f2f5ef;
+  border: 1px solid #dce4d8;
+}
+
+.confirmButton {
+  background: #3f793f;
+  border: 1px solid #3f793f;
+  color: #ffffff;
+}
+
+.leaveButton {
+  background: #b42318;
+  border: 1px solid #b42318;
+  color: #ffffff;
+}
+
+.modalActions button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+@media (max-width: 480px) {
+  .modal {
+    padding: 26px 20px;
+  }
+
+  .modalActions {
+    flex-direction: column;
+  }
+}

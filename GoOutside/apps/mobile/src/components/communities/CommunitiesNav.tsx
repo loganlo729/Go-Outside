@@ -1,5 +1,6 @@
-// React Native
+
 import React from "react";
+
 import {
   Pressable,
   StyleSheet,
@@ -7,16 +8,14 @@ import {
   View,
 } from "react-native";
 
-// Navigation
 import { useRouter } from "expo-router";
 
-// Types
 import type {
   CommunityOrigin,
 } from "../../types/community";
 
 // ==================================================
-// Props
+// Types
 // ==================================================
 
 type Props = {
@@ -24,7 +23,7 @@ type Props = {
 };
 
 // ==================================================
-// Component
+// Communities Navigation
 // ==================================================
 
 export default function CommunitiesNav({
@@ -34,17 +33,27 @@ export default function CommunitiesNav({
 
   return (
     <View style={styles.container}>
+      {/* ========================================
+          All Communities
+      ======================================== */}
+
       <Pressable
         style={[
           styles.tab,
           active === "all_communities" &&
             styles.activeTab,
         ]}
-        onPress={() =>
-          router.replace(
-            "/communities/all_communities"
-          )
-        }
+        onPress={() => {
+          if (active !== "all_communities") {
+            router.replace(
+              "/communities/all_communities"
+            );
+          }
+        }}
+        accessibilityRole="tab"
+        accessibilityState={{
+          selected: active === "all_communities",
+        }}
       >
         <Text
           style={[
@@ -57,17 +66,27 @@ export default function CommunitiesNav({
         </Text>
       </Pressable>
 
+      {/* ========================================
+          My Communities
+      ======================================== */}
+
       <Pressable
         style={[
           styles.tab,
           active === "my_communities" &&
             styles.activeTab,
         ]}
-        onPress={() =>
-          router.replace(
-            "/communities/my_communities"
-          )
-        }
+        onPress={() => {
+          if (active !== "my_communities") {
+            router.replace(
+              "/communities/my_communities"
+            );
+          }
+        }}
+        accessibilityRole="tab"
+        accessibilityState={{
+          selected: active === "my_communities",
+        }}
       >
         <Text
           style={[
@@ -90,31 +109,32 @@ export default function CommunitiesNav({
 const styles = StyleSheet.create({
   container: {
     flexDirection: "row",
-    backgroundColor: "#FFFFFF",
+    backgroundColor: "#F6F8F3",
     borderBottomWidth: 1,
-    borderBottomColor: "#E2E8E3",
+    borderBottomColor: "#DCE6D8",
     paddingHorizontal: 16,
   },
 
   tab: {
-    paddingVertical: 18,
-    marginRight: 24,
+    paddingVertical: 17,
+    paddingHorizontal: 8,
+    marginRight: 20,
     borderBottomWidth: 3,
     borderBottomColor: "transparent",
   },
 
   activeTab: {
-    borderBottomColor: "#46988E",
+    borderBottomColor: "#5B9D92",
   },
 
   tabText: {
-    color: "#52627C",
+    color: "#657066",
     fontSize: 14,
-    fontWeight: "500",
+    fontWeight: "600",
   },
 
   activeText: {
-    color: "#46988E",
+    color: "#476F41",
     fontWeight: "800",
   },
 });

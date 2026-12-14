@@ -899,3 +899,134 @@
   color: #dc2626;
   font-weight: 600;
 }
+
+
+/* ==================================================
+   UNSAVED CHANGES WARNING
+================================================== */
+
+.modalOverlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  padding: 20px;
+  background: rgba(24, 42, 29, 0.5);
+  backdrop-filter: blur(3px);
+}
+
+/* Modal */
+
+.confirmModal {
+  position: relative;
+
+  width: 100%;
+  max-width: 390px;
+  padding: 32px 30px 30px;
+
+  background: #ffffff;
+  border: 1px solid #dce6d8;
+  border-top: 4px solid #5b9d92;
+  border-radius: 18px;
+
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.18);
+  box-sizing: border-box;
+
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+/* Close Button */
+
+.modalClose {
+  position: absolute;
+  top: 12px;
+  right: 14px;
+
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 30px;
+  height: 30px;
+
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+
+  color: #718079;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.modalClose:hover {
+  background: #f1f4ef;
+  color: #203326;
+}
+
+/* Warning Icon */
+
+.warningIcon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+
+  width: 50px;
+  height: 50px;
+  margin-bottom: 16px;
+
+  background: #fff3db;
+  border-radius: 50%;
+
+  color: #b77c13;
+}
+
+/* Title */
+
+.confirmModalTitle {
+  margin: 0 0 10px;
+
+  color: #203326;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1.3;
+  text-align: center;
+}
+
+/* Description */
+
+.confirmModalDescription {
+  margin: 0;
+
+  color: #63715f;
+  font-size: 14px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+/* Instructions */
+
+.warningInstructions {
+  margin: 8px 0 0;
+
+  color: #38573a;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Responsive */
+
+@media (max-width: 520px) {
+  .confirmModal {
+    padding: 30px 20px 26px;
+  }
+}

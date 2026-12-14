@@ -15,6 +15,8 @@ import type { CommunityRecord } from "../../types/community";
 // Styles
 import styles from "./CommunityDashboard.module.css";
 
+import CommunityJoinButton from "./CommunityJoinButton";
+
 // ==================================================
 // Community Card
 // ==================================================
@@ -34,31 +36,6 @@ function formatCommunityTitle(
   return title.length > maxLength
     ? `${title.slice(0, maxLength)}...`
     : title;
-}
-
-// --------------------------------------------------
-// Access Type Formatting
-// --------------------------------------------------
-
-function formatAccessType(
-  community: CommunityRecord
-): string {
-  if (community.accessType === "public") {
-    return "Public";
-  }
-
-  if (
-    community.allowJoinRequests &&
-    community.allowInviteCodes
-  ) {
-    return "Request Access / Invite Only";
-  }
-
-  if (community.allowJoinRequests) {
-    return "Request Access";
-  }
-
-  return "Invite Only";
 }
 
 // --------------------------------------------------
@@ -221,8 +198,6 @@ export default function CommunityCard({
 
   const communityTitle = community.communityTitle || "Untitled Community";
 
-  const accessType = formatAccessType(community);
-
   const communityImage = community.communityImageURL;
 
   // --------------------------------------------------
@@ -297,11 +272,23 @@ export default function CommunityCard({
 
         <div className={styles.communityCardFooter}>
 
-          {/* Access Type */}
+          {/* ----------------------------------------
+              Visibility and Membership
+          ---------------------------------------- */}
 
-          <span className={styles.communityAccessBadge}>
-            {accessType}
-          </span>
+          {/* Community Visibility */}
+
+          <div className={styles.communityVisibility}>
+            <span className={styles.communityAccessBadge}>
+              {community.accessType === "public"
+                ? "Public"
+                : "Private"}
+            </span>
+          </div>
+
+          {/* Membership Button */}
+
+          <CommunityJoinButton community={community} />
         </div>
       </div>
     </article>
