@@ -1,7 +1,7 @@
 
 "use client";
 
-import { FormEvent, useState } from "react";
+import { FormEvent, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { getSupabaseClient } from "../../lib/supabase/client";
 
@@ -11,12 +11,16 @@ export default function SignUpPage() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [username, setUsername] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
 
   const [error, setError] = useState("");
   const [usernameError, setUsernameError] = useState("");
+  const [usernameAvailable, setUsernameAvailable] = useState(false);
   const [checkingUsername, setCheckingUsername] = useState(false);
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+
+  const usernameCheckId = useRef(0);
 
   const supabase = getSupabaseClient();
 
@@ -41,53 +45,68 @@ export default function SignUpPage() {
     return data === true;
   }
 
-
-  // Check the username when the user leaves the field
+  // Check username when the user leaves the field
   async function handleCheck() {
+    if (loading || googleLoading) return;
+
     const cleanUsername = username.trim().toLowerCase();
+    const checkId = ++usernameCheckId.current;
+
+    setUsernameAvailable(false);
+    setUsernameError("");
 
     if (!cleanUsername) {
+      setCheckingUsername(false);
       setUsernameError("Username is required.");
       return;
     }
 
     setCheckingUsername(true);
-    setUsernameError("");
 
     try {
       const isTaken = await checkUsernameExists(cleanUsername);
 
+      if (checkId !== usernameCheckId.current) return;
+
       if (isTaken) {
         setUsernameError("This username is already in use.");
       } else {
-        setUsernameError("");
+        setUsernameAvailable(true);
       }
     } catch (err) {
+      if (checkId !== usernameCheckId.current) return;
+
       console.error("Username validation error:", err);
       setUsernameError("Could not check username availability.");
     } finally {
-      setCheckingUsername(false);
+      if (checkId === usernameCheckId.current) {
+        setCheckingUsername(false);
+      }
     }
   }
 
+  // Google authentication
   async function handleGoogleSignUp() {
-    if (googleLoading) return;
+    if (googleLoading || loading) return;
 
     setGoogleLoading(true);
     setError("");
 
     try {
-      const { data, error } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: {
-          redirectTo: `${window.location.origin}/auth/callback?next=/complete-profile`,
-        },
-      });
+      const { data, error } =
+        await supabase.auth.signInWithOAuth({
+          provider: "google",
+          options: {
+            redirectTo: `${window.location.origin}/auth/callback?next=/complete-profile`,
+          },
+        });
 
       if (error) throw error;
 
       if (!data.url) {
-        throw new Error("Google authentication URL was not returned.");
+        throw new Error(
+          "Google authentication URL was not returned."
+        );
       }
     } catch (err) {
       setError(
@@ -100,17 +119,26 @@ export default function SignUpPage() {
     }
   }
 
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  // Account registration
+  async function handleSubmit(
+    event: FormEvent<HTMLFormElement>
+  ) {
     event.preventDefault();
 
+    if (loading || googleLoading) return;
+
+    // Invalidate any pending username availability check
+    usernameCheckId.current++;
+
     setLoading(true);
+    setCheckingUsername(false);
     setError("");
     setUsernameError("");
+    setUsernameAvailable(false);
 
     const cleanUsername = username.trim().toLowerCase();
 
     try {
-      // Validate username before creating the account
       if (!cleanUsername) {
         setUsernameError("Username is required.");
         return;
@@ -123,16 +151,18 @@ export default function SignUpPage() {
         return;
       }
 
-      // Create Supabase Auth account
-      const { data, error: signUpError } = await supabase.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            username: cleanUsername,
+      setUsernameAvailable(true);
+
+      const { data, error: signUpError } =
+        await supabase.auth.signUp({
+          email,
+          password,
+          options: {
+            data: {
+              username: cleanUsername,
+            },
           },
-        },
-      });
+        });
 
       if (signUpError) {
         setError(signUpError.message);
@@ -144,120 +174,279 @@ export default function SignUpPage() {
         return;
       }
 
-      // Redirect after successful registration
       router.push("/profile");
       router.refresh();
     } catch {
-      setError("Unable to complete registration. Please try again.");
+      setError(
+        "Unable to complete registration. Please try again."
+      );
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="auth-page">
-      <div className="auth-card">
-        <p className="eyebrow">WELCOME</p>
+    <main className="signup-page">
 
-        <h1>Create Account</h1>
+      {/* Left Panel - Account Creation */}
+      <section className="signup-panel">
+        <div className="signup-container">
+          {/* Header */}
+          <header className="signup-header">
+            <p className="signup-eyebrow">GET STARTED</p>
 
-        <p className="auth-description">
-          Create an account to manage your events, communities, and profile.
-        </p>
+            <h1>Create an account</h1>
 
-        <form onSubmit={handleSubmit} className="auth-form">
-          <label>
-            Email
-
-            <input
-              type="email"
-              value={email}
-              onChange={(event) => setEmail(event.target.value)}
-              placeholder="you@example.com"
-              autoComplete="email"
-              required
-            />
-          </label>
-
-          <label>
-            Username
-
-            <input
-              type="text"
-              value={username}
-              onChange={(event) => {
-                setUsername(event.target.value);
-                setUsernameError("");
-              }}
-              onBlur={handleCheck}
-              placeholder="Enter your username"
-              autoComplete="username"
-              required
-            />
-          </label>
-
-          {checkingUsername && (
-            <p className="auth-description">
-              Checking username...
+            <p className="signup-description">
+              Find your people. Explore new places.
             </p>
-          )}
+          </header>
 
-          {usernameError && (
-            <p className="auth-error" role="alert">
-              {usernameError}
+          {/* Registration Form */}
+          <form
+            onSubmit={handleSubmit}
+            className="signup-form"
+          >
+
+            {/* Email */}
+            <div className="form-field">
+              <label htmlFor="email">
+                Email address
+              </label>
+
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(event) =>
+                  setEmail(event.target.value)
+                }
+                placeholder="you@example.com"
+                autoComplete="email"
+                disabled={loading || googleLoading}
+                required
+              />
+            </div>
+
+            {/* Username */}
+            <div className="form-field">
+              <label htmlFor="username">
+                Username
+              </label>
+
+              <div className="username-field">
+                <input
+                  id="username"
+                  type="text"
+                  value={username}
+                  onChange={(event) => {
+                    usernameCheckId.current++;
+
+                    setUsername(event.target.value);
+                    setUsernameError("");
+                    setUsernameAvailable(false);
+                    setCheckingUsername(false);
+                  }}
+                  onBlur={handleCheck}
+                  placeholder="Choose a username"
+                  autoComplete="username"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                  disabled={loading || googleLoading}
+                  aria-invalid={Boolean(usernameError)}
+                  aria-describedby="username-status"
+                  className={
+                    usernameError
+                      ? "input-error"
+                      : usernameAvailable
+                        ? "input-success"
+                        : ""
+                  }
+                  required
+                />
+
+                {/* Availability Indicator */}
+                {checkingUsername ? (
+                  <span
+                    className="username-spinner"
+                    aria-hidden="true"
+                  />
+                ) : usernameAvailable ? (
+                  <svg
+                    className="username-check"
+                    xmlns="http://www.w3.org/2000/svg"
+                    width="20"
+                    height="20"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="m5 12 4 4L19 6" />
+                  </svg>
+                ) : null}
+              </div>
+
+              <div
+                id="username-status"
+                aria-live="polite"
+              >
+                {checkingUsername && (
+                  <p className="username-status">
+                    Checking username availability...
+                  </p>
+                )}
+
+                {usernameAvailable && (
+                  <p className="username-success">
+                    Username is available.
+                  </p>
+                )}
+
+                {usernameError && (
+                  <p className="username-error">
+                    {usernameError}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Password */}
+            <div className="form-field">
+              <label htmlFor="password">
+                Password
+              </label>
+
+              <div className="password-field">
+                <input
+                  id="password"
+                  type={showPassword ? "text" : "password"}
+                  value={password}
+                  onChange={(event) =>
+                    setPassword(event.target.value)
+                  }
+                  placeholder="Create a password"
+                  autoComplete="new-password"
+                  disabled={loading || googleLoading}
+                  required
+                />
+
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() =>
+                    setShowPassword(!showPassword)
+                  }
+                  aria-label={
+                    showPassword
+                      ? "Hide password"
+                      : "Show password"
+                  }
+                >
+                  {showPassword ? "Hide" : "Show"}
+                </button>
+              </div>
+            </div>
+
+            {/* Registration Error */}
+            {error && (
+              <p className="signup-error" role="alert">
+                {error}
+              </p>
+            )}
+
+            {/* Create Account Button */}
+            <button
+              type="submit"
+              className="signup-submit"
+              disabled={loading || googleLoading}
+            >
+              {loading
+                ? "Creating account..."
+                : "Create account"}
+            </button>
+
+            {/* Divider */}
+            <div className="signup-divider">
+              <span>or continue with</span>
+            </div>
+
+            {/* Google Authentication */}
+            <button
+              type="button"
+              className="google-signup"
+              onClick={handleGoogleSignUp}
+              disabled={googleLoading || loading}
+            >
+              <svg
+                className="google-logo"
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 48 48"
+                aria-hidden="true"
+              >
+                <path
+                  fill="#EA4335"
+                  d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+                />
+                <path
+                  fill="#4285F4"
+                  d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.24 5.48-4.76 7.18l7.73 6C44.42 38.04 46.98 31.92 46.98 24.55z"
+                />
+                <path
+                  fill="#FBBC05"
+                  d="M10.53 28.59c-.48-1.45-.75-2.99-.75-4.59s.27-3.14.75-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24s.92 7.54 2.56 10.78l7.97-6.19z"
+                />
+                <path
+                  fill="#34A853"
+                  d="M24 48c6.48 0 11.93-2.13 15.91-5.8l-7.73-6c-2.15 1.45-4.92 2.3-8.18 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+                />
+              </svg>
+
+              <span>
+                {googleLoading
+                  ? "Connecting to Google..."
+                  : "Continue with Google"}
+              </span>
+            </button>
+
+            {/* Existing Account */}
+            <p className="login-prompt">
+              Already have an account?{" "}
+
+              <button
+                type="button"
+                disabled={loading || googleLoading}
+                onClick={() => router.push("/login")}
+              >
+                Log in
+              </button>
             </p>
-          )}
+          </form>
+        </div>
+      </section>
 
-          <label>
-            Password
+      {/* Right Panel - Background Image */}
+      <aside className="image-panel">
+        <div className="image-content">
+          <span className="image-eyebrow">
+            EXPLORE. CONNECT. EXPERIENCE.
+          </span>
 
-            <input
-              type="password"
-              value={password}
-              onChange={(event) => setPassword(event.target.value)}
-              placeholder="Enter your password"
-              autoComplete="new-password"
-              required
-            />
-          </label>
+          <h2>
+            Adventure
+            <br />
+            starts here.
+          </h2>
 
-          {error && (
-            <p className="auth-error" role="alert">
-              {error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            className="button button-primary"
-            disabled={loading || checkingUsername}
-          >
-            {loading ? "Creating account..." : "Create Account"}
-          </button>
-
-          <div className="auth-divider">
-            <span>or</span>
-          </div>
-
-          <button
-            type="button"
-            className="button button-secondary"
-            onClick={handleGoogleSignUp}
-            disabled={googleLoading}
-          >
-            {googleLoading ? "Connecting to Google..." : "Continue with Google"}
-          </button>
-
-          <button
-            type="button"
-            className="button button-secondary"
-            disabled={loading}
-            onClick={() => router.push("/login")}
-          >
-            Log in
-          </button>
-        </form>
-      </div>
-    </div>
+          <p>
+            A world of new experiences and connections
+            is waiting for you.
+          </p>
+        </div>
+      </aside>
+    </main>
   );
 }

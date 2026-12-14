@@ -32,6 +32,8 @@ import type {
 import styles from "./CreateEvent.module.css";
 // Address autocomplete
 import AddressAutocomplete from "../../../components/events/AddressAutocomplete";
+// Shared state and city picker
+import LocationPicker from "../../../components/common/LocationPicker";
 // Image cropper
 import ImageCropper from "../../../components/common/ImageCropper";
 // --------------------------------------------------
@@ -290,6 +292,11 @@ export default function CreateEventPage() {
   const [endTime, setEndTime] =
     useState<EventDateTime>(emptyDateTime);
   const [location, setLocation] = useState("");
+  const [stateCode, setStateCode] = useState("");
+  const [locationId, setLocationId] = useState<number | null>(null);
+  const [locationName, setLocationName] = useState("");
+  // Apply the profile default only once per new-event form.
+  const profileAreaInitializedFor = useRef<string | null>(null);
   const [cost, setCost] = useState("0");
   const [isFeatured, setIsFeatured] =
     useState(false);
@@ -462,10 +469,40 @@ export default function CreateEventPage() {
   const [eventUsage, setEventUsage] =
     useState<MonthlyEventUsage | null>(null);
   const [usageError, setUsageError] = useState("");
+  const [refreshingUsage, setRefreshingUsage] = useState(false);
   const limitReached =
-    !isEditMode &&
     eventUsage !== null &&
     eventUsage.used >= eventUsage.limit;
+  const now = new Date();
+  const allowanceResetDate = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)
+  ).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    timeZone: "UTC",
+  });
+  const publishBlockedReason = saving
+    ? "Please wait while your event is being saved."
+    : photoToCrop
+      ? "Finish or cancel cropping your photo before publishing."
+      : refreshingUsage
+        ? "Checking your monthly publishing allowance..."
+        : !eventUsage
+          ? "Your publishing allowance could not be verified. Retry the check or save your event as a draft."
+          : limitReached
+            ? `Your ${eventUsage.packageName} plan has used ${eventUsage.used} of ${eventUsage.limit} event posts. Save a draft, cancel an eligible published event, upgrade your plan, or wait until ${allowanceResetDate} (UTC).`
+            : "";
+  const publishButtonLabel = saving
+    ? "Saving..."
+    : photoToCrop
+      ? "Finish Photo Crop"
+      : refreshingUsage
+        ? "Checking Allowance..."
+        : !eventUsage
+          ? "Publishing Unavailable"
+          : limitReached
+            ? "Monthly Limit Reached"
+            : "Publish Event";
   const nowForFeatured = new Date();
   const featuredMonthStart = Date.UTC(nowForFeatured.getUTCFullYear(), nowForFeatured.getUTCMonth(), 1);
   const featuredNextMonth = Date.UTC(nowForFeatured.getUTCFullYear(), nowForFeatured.getUTCMonth() + 1, 1);
@@ -498,7 +535,7 @@ export default function CreateEventPage() {
         .eq("userID", userID)
         .eq("active", true)
         .single();
-    if (subscriptionError) throw subscriptionError;
+    if (subscriptionError) throw new Error(subscriptionError.message);
     const packageData = Array.isArray(subscription.Package)
       ? subscription.Package[0]
       : subscription.Package;
@@ -519,22 +556,50 @@ export default function CreateEventPage() {
       .eq("userID", userID)
       .gte("createdDate", monthStart.toISOString())
       .lt("createdDate", nextMonth.toISOString());
+    // Use the same publishing count as the database enforcement trigger.
+    // Drafts and cancelled events are excluded; featured quota rules are unchanged.
     const [events, featuredEvents] = await Promise.all([
-      monthlyEvents(), monthlyEvents().eq("isFeatured", true),
+      client.rpc("get_monthly_published_event_count"),
+      monthlyEvents().eq("isFeatured", true),
     ]);
     if (events.error) throw new Error(events.error.message);
     if (featuredEvents.error) throw new Error(featuredEvents.error.message);
-    if (events.count === null || featuredEvents.count === null) throw new Error("Unable to verify event allowance.");
+    if (events.data === null || featuredEvents.count === null) {
+      throw new Error("Unable to verify event allowance.");
+    }
+    const publishedCount = Number(events.data);
+    if (!Number.isSafeInteger(publishedCount) || publishedCount < 0) {
+      throw new Error("Invalid event allowance returned by the server.");
+    }
 
     setEventUsage({
       packageName: packageData.packageName,
-      used: events.count,
+      used: publishedCount,
       featuredUsed: featuredEvents.count,
       featuredLimit: packageData.featuredPosts ?? 0,
       limit: packageData.eventMonthPostCount,
       aiAssistedCreation: packageData.aiAssistedCreation === true
     });
   }, []);
+
+  // Refresh only the allowance, without resetting any form fields.
+  async function refreshEventUsage() {
+    if (refreshingUsage || saving) return;
+    setRefreshingUsage(true);
+    setUsageError("");
+    try {
+      const { data: { user }, error: authError } =
+        await eventClient().auth.getUser();
+      if (authError) throw new Error(authError.message);
+      if (!user) throw new Error("Please log in again.");
+      await loadEventUsage(user.id);
+    } catch (err) {
+      setEventUsage(null);
+      setUsageError(err instanceof Error ? err.message : "Unable to verify your event allowance.");
+    } finally {
+      setRefreshingUsage(false);
+    }
+  }
   // --------------------------------------------------
   // AI Event Creation State
   // --------------------------------------------------
@@ -570,6 +635,48 @@ export default function CreateEventPage() {
         setCategories([]);
         setEventUsage(null);
         return;
+      }
+      // Default new events to the user's saved profile area.
+      // Do not overwrite draft locations or manual selections on form retries.
+      if (editEventID) {
+        profileAreaInitializedFor.current = null;
+      } else if (profileAreaInitializedFor.current !== user.id) {
+        profileAreaInitializedFor.current = user.id;
+        setStateCode("");
+        setLocationId(null);
+        setLocationName("");
+
+        try {
+          const { data: profile, error: profileError } = await client
+            .from("Profile")
+            .select("locationID, stateCode")
+            .eq("userID", user.id)
+            .maybeSingle();
+
+          if (profileError) throw profileError;
+
+          // A profile may have a state without a selected city.
+          setStateCode(profile?.stateCode ?? "");
+
+          if (profile?.locationID != null) {
+            const { data: profileLocation, error: locationError } = await client
+              .from("Location")
+              .select("id, locationName, stateCode")
+              .eq("id", profile.locationID)
+              .maybeSingle();
+
+            if (locationError) throw locationError;
+
+            if (profileLocation) {
+              setLocationId(profileLocation.id);
+              setLocationName(profileLocation.locationName);
+              setStateCode(profileLocation.stateCode);
+            }
+          }
+        } catch (profileError) {
+          // Profile autofill is optional; manual location selection still works.
+          console.warn("Unable to prefill event area from profile:", profileError);
+        }
       }
       setUsageError("");
       try {
@@ -640,6 +747,26 @@ export default function CreateEventPage() {
         setLocation(
           existingEvent.eventLocation ?? ""
         );
+        // Restore the selected city and state for an existing draft.
+        if (existingEvent.locationId != null) {
+          const { data: selectedLocation, error: locationError } = await client
+            .from("Location")
+            .select("id, locationName, stateCode")
+            .eq("id", existingEvent.locationId)
+            .single();
+
+          if (locationError || !selectedLocation) {
+            throw new Error(locationError?.message || "Unable to load the event city.");
+          }
+
+          setLocationId(selectedLocation.id);
+          setLocationName(selectedLocation.locationName);
+          setStateCode(selectedLocation.stateCode);
+        } else {
+          setLocationId(null);
+          setLocationName("");
+          setStateCode("");
+        }
         setCost(
           String(existingEvent.eventCost ?? 0)
         );
@@ -678,7 +805,7 @@ export default function CreateEventPage() {
   // Save Draft, Publish, or Update
   // --------------------------------------------------
   async function handleGenerateEvent() {
-    if (!canUseAI || aiGenerating || limitReached) return;
+    if (!canUseAI || aiGenerating || saving) return;
 
     setAiError("");
 
@@ -705,6 +832,7 @@ export default function CreateEventPage() {
         },
         body: JSON.stringify({
           description: aiDescription.trim(),
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
         }),
       });
 
@@ -714,9 +842,32 @@ export default function CreateEventPage() {
         throw new Error(data.error || "Unable to generate event.");
       }
 
+      // The API selects a mandatory category ID from Supabase.
+      // Refresh the dropdown in case categories changed since loading.
+      const currentCategories = await getEventCategories();
+      setCategories(currentCategories);
+
+      const generatedCategory = currentCategories.find(
+        (category) => category.categoryID === data.categoryID
+      );
+
+      if (!generatedCategory) {
+        throw new Error(
+          "The generated category is no longer available. Please generate the event again."
+        );
+      }
+
+      setCategoryID(generatedCategory.categoryID);
+      setCategoryError("");
+
       setTitle(data.eventTitle);
       setDescription(data.eventDescription);
       setLocation(data.eventLocation ?? "");
+      // AI currently returns an address, not a verified Location ID.
+      // Clear the previous area so it cannot be accidentally reused.
+      setStateCode("");
+      setLocationId(null);
+      setLocationName("");
       setCost(data.eventCost?.toString() ?? "");
       
       // Populate start date and time
@@ -731,10 +882,6 @@ export default function CreateEventPage() {
           fromISOString(data.eventEndTime.replace(/Z$|[+-]\d{2}:\d{2}$/, ""))
         );
       }
-      body: JSON.stringify({
-        description: aiDescription.trim(),
-        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      }),
 
       setShowAI(false);
 
@@ -761,13 +908,23 @@ export default function CreateEventPage() {
     }
     setError("");
 
-    if (limitReached && eventUsage) {
-      setError(
-        `Unable to ${action === "publicActive" ? "publish" : "draft"} event. ` +
-        `You have reached your monthly limit of ${eventUsage.limit} events. ` +
-        `Upgrade your package or wait until next month.`
-      );
-      return;
+    if (action === "publicActive") {
+      if (refreshingUsage) {
+        setError("Please wait while your publishing allowance is checked.");
+        return;
+      }
+      if (!eventUsage) {
+        setError("Unable to verify your publishing allowance. You can still save a draft.");
+        return;
+      }
+
+      if (limitReached) {
+        setError(
+          `You have reached your monthly limit of ${eventUsage.limit} published events. ` +
+          `Save your event as a draft, upgrade your package, or wait until next month.`
+        );
+        return;
+      }
     }
 
     if (isFeatured && !canFeature) {
@@ -924,9 +1081,13 @@ export default function CreateEventPage() {
         );
         return;
       }
+      if (!stateCode || locationId === null) {
+        setError("Please select a state and city or town before publishing.");
+        return;
+      }
       if (!cleanLocation) {
         setError(
-          "Event location is required."
+          "Event address or location is required."
         );
         return;
       }
@@ -954,6 +1115,7 @@ export default function CreateEventPage() {
       eventStartTime: startISO,
       eventEndTime: endISO,
       eventLocation: cleanLocation || null,
+      locationId,
       eventCost: parsedCost,
       isFeatured,
       status: action,
@@ -1129,8 +1291,7 @@ export default function CreateEventPage() {
                 disabled={
                   saving ||
                   aiGenerating ||
-                  !eventUsage ||
-                  (canUseAI && limitReached)
+                  !eventUsage
                 }
                 onClick={() => {
                   if (!canUseAI) {
@@ -1170,7 +1331,7 @@ export default function CreateEventPage() {
             <div className={styles.allowanceStats}>
               <span>
                 <strong>{eventUsage.used} / {eventUsage.limit}</strong>
-                {" "}events used
+                {" "}events published
               </span>
               <span>
                 Resets{" "}
@@ -1203,13 +1364,32 @@ export default function CreateEventPage() {
               />
             </div>
             {limitReached && (
-              <p className={styles.allowanceWarning}>
-                You've reached your monthly limit. Upgrade your
-                package to create more events.
+              <p id="publish-status" className={styles.allowanceWarning}>
+                Monthly publishing limit reached. You can still create and edit drafts.
+                Cancelled events and drafts do not use a publishing slot. Your allowance
+                resets on {allowanceResetDate} (UTC).
               </p>
             )}
           </div>
-        )}  
+        )}
+        {!isEditMode && !eventUsage && (
+          <div className={styles.allowanceWarning}>
+            <p id="publish-status" role="status">
+              {refreshingUsage
+                ? "Checking your publishing allowance..."
+                : "Publishing allowance could not be verified. You can still save drafts."}
+            </p>
+            {!refreshingUsage && usageError && <p>{usageError}</p>}
+            <button
+              type="button"
+              className={styles.retryButton}
+              disabled={refreshingUsage || saving}
+              onClick={() => void refreshEventUsage()}
+            >
+              {refreshingUsage ? "Checking..." : "Retry allowance check"}
+            </button>
+          </div>
+        )}
         {!isEditMode && showAI && canUseAI && (
           <div className={styles.aiPanel}>
             <div className={styles.aiPanelHeader}>
@@ -1276,7 +1456,6 @@ export default function CreateEventPage() {
                 disabled={
                   aiGenerating ||
                   saving ||
-                  limitReached ||
                   !aiDescription.trim()
                 }
               >
@@ -1467,16 +1646,42 @@ export default function CreateEventPage() {
             />
           </div>
           {/* ----------------------------------------
-              Row 6: Location / Featured Post
+              Row 6: Event Area
+          ---------------------------------------- */}
+          <fieldset
+            className={styles.eventAreaPicker}
+            aria-label="Event area"
+            disabled={saving || aiGenerating}
+          >
+            <LocationPicker
+              idPrefix="event"
+              stateCode={stateCode}
+              locationId={locationId}
+              locationName={locationName}
+              onStateChange={(code) => {
+                setStateCode(code);
+                setLocationId(null);
+                setLocationName("");
+              }}
+              onSelect={(selected) => {
+                setLocationId(selected?.id ?? null);
+                setLocationName(selected?.name ?? "");
+              }}
+            />
+            <p className={styles.helpText}>
+              Helps people discover events in their area.
+            </p>
+          </fieldset>
+          {/* ----------------------------------------
+              Event Address / Featured Post
           ---------------------------------------- */}
           <div className={styles.twoColumns}>
-            {/* Event Location */}
             <div className={styles.field}>
               <label
                 htmlFor="eventLocation"
                 className={styles.label}
               >
-                Event Location
+                Event Address / Venue
               </label>
               <AddressAutocomplete
                 value={location}
@@ -1690,14 +1895,17 @@ export default function CreateEventPage() {
                 <button
                   type="button"
                   className={styles.primaryButton}
-                  disabled={saving || !!photoToCrop}
+                  disabled={Boolean(publishBlockedReason)}
+                  aria-describedby={!eventUsage || limitReached ? "publish-status" : undefined}
+                  aria-busy={saving || refreshingUsage}
+                  style={publishBlockedReason ? {
+                    cursor: saving || refreshingUsage ? "wait" : "not-allowed",
+                  } : undefined}
                   onClick={() =>
                     void handleSave("publicActive")
                   }
                 >
-                  {saving
-                    ? "Saving..."
-                    : "Publish Event"}
+                  {publishButtonLabel}
                 </button>
               </>
             )}

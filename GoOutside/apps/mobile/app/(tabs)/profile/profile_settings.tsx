@@ -652,20 +652,6 @@ export default function ProfileScreen() {
               Cancel
             </Text>
           </Pressable>
-
-          <Pressable
-            style={[
-              styles.actionButton,
-              { backgroundColor: accentColor },
-              saving && styles.disabled,
-            ]}
-            onPress={() => void handleSave()}
-            disabled={saving}
-          >
-            <Text style={styles.primaryButtonText}>
-              {saving ? "Saving..." : "Save Changes"}
-            </Text>
-          </Pressable>
         </View>
 
         {error ? (

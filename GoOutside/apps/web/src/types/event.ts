@@ -16,6 +16,7 @@ export type EventRecord = {
   isFeatured: boolean;
   status: string;
   createdDate: string;
+  locationId: number | null;
 };
 
 // --------------------------------------------------

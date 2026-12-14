@@ -2,6 +2,7 @@
 import React, {
   useEffect,
   useCallback,
+  useRef,
   useState,
 } from "react";
 
@@ -113,16 +114,25 @@ async function getMonthlyEventUsage(userID: string): Promise<MonthlyEventUsage> 
     .eq("userID", userID)
     .gte("createdDate", monthStart.toISOString())
     .lt("createdDate", nextMonth.toISOString());
+  // Use the same publishing count as the web app and database trigger.
+  // Drafts and cancelled events are excluded; featured quota is unchanged.
   const [events, featuredEvents] = await Promise.all([
-    monthlyEvents(), monthlyEvents().eq("isFeatured", true),
+    supabase.rpc("get_monthly_published_event_count"),
+    monthlyEvents().eq("isFeatured", true),
   ]);
   if (events.error) throw new Error(events.error.message);
   if (featuredEvents.error) throw new Error(featuredEvents.error.message);
-  if (events.count === null || featuredEvents.count === null) throw new Error("Unable to verify event allowance.");
+  if (events.data === null || featuredEvents.count === null) {
+    throw new Error("Unable to verify event allowance.");
+  }
+  const publishedCount = Number(events.data);
+  if (!Number.isSafeInteger(publishedCount) || publishedCount < 0) {
+    throw new Error("Invalid event allowance returned by the server.");
+  }
 
   return {
     packageName: packageData.packageName,
-    used: events.count,
+    used: publishedCount,
       featuredUsed: featuredEvents.count,
       featuredLimit: packageData.featuredPosts ?? 0,
     limit: packageData.eventMonthPostCount,
@@ -333,26 +343,38 @@ export default function CreateEventScreen() {
 
   const [eventUsage, setEventUsage] = useState<MonthlyEventUsage | null>(null);
   const [usageError, setUsageError] = useState("");
-  const [usageLoading, setUsageLoading] = useState(false);
+  const [usageLoading, setUsageLoading] = useState(true);
+  const usageRequestID = useRef(0);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiDescription, setAiDescription] = useState("");
   const [aiGenerating, setAiGenerating] = useState(false);
   const [aiError, setAiError] = useState("");
 
+  // One allowance loader for initial focus, return navigation and manual retry.
+  // Ignore outdated responses if another check starts or the screen loses focus.
+  const refreshEventUsage = useCallback(async () => {
+    const requestID = ++usageRequestID.current;
+    setUsageLoading(true);
+    setUsageError("");
+    try {
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (error || !user) throw new Error(error?.message || "Sign in to continue.");
+      const usage = await getMonthlyEventUsage(user.id);
+      if (requestID === usageRequestID.current) setEventUsage(usage);
+    } catch (err) {
+      if (requestID !== usageRequestID.current) return;
+      console.error("Event allowance check failed:", err);
+      setEventUsage(null);
+      setUsageError(err instanceof Error ? err.message : "Unable to verify your event allowance.");
+    } finally {
+      if (requestID === usageRequestID.current) setUsageLoading(false);
+    }
+  }, []);
+
   useFocusEffect(useCallback(() => {
-    let active = true;
-    void (async () => {
-      try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (!user) return;
-        const usage = await getMonthlyEventUsage(user.id);
-        if (active) { setEventUsage(usage); setUsageError(""); }
-      } catch (err) {
-        if (active) { setEventUsage(null); setUsageError(err instanceof Error ? err.message : "Unable to verify subscription."); }
-      }
-    })();
-    return () => { active = false; };
-  }, []));
+    void refreshEventUsage();
+    return () => { usageRequestID.current += 1; };
+  }, [refreshEventUsage]));
 
   async function generateEvent() {
     if (aiGenerating || saving || !eventUsage?.aiAssistedCreation) return;
@@ -388,7 +410,34 @@ export default function CreateEventScreen() {
   }
 
   const limitReached = eventUsage !== null && eventUsage.used >= eventUsage.limit;
-  const creationBlocked = usageLoading || !eventUsage || limitReached;
+  const publicationBlocked = usageLoading || !eventUsage || limitReached;
+  const draftSaveDisabled = saving || aiGenerating || !!photoToCrop;
+  const publishDisabled = draftSaveDisabled || publicationBlocked;
+  const publishButtonLabel = saving
+    ? "Saving..."
+    : photoToCrop
+      ? "Finish Photo Crop"
+      : aiGenerating
+        ? "Generating Event..."
+        : usageLoading
+          ? "Checking Allowance..."
+          : !eventUsage
+            ? "Publishing Unavailable"
+            : limitReached
+              ? "Monthly Limit Reached"
+              : "Publish Event";
+  const allowanceResetDate = new Date(eventUsage?.resetsAt ?? new Date(
+    Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth() + 1, 1)
+  ).toISOString()).toLocaleDateString("en-US", {
+    month: "long", day: "numeric", timeZone: "UTC",
+  });
+  const publishBlockedReason = usageLoading
+    ? "Checking your monthly publishing allowance. You can still save drafts."
+    : !eventUsage
+      ? "Your publishing allowance could not be verified. Retry the check or save as a draft."
+      : limitReached
+        ? `Your ${eventUsage.packageName} plan has used ${eventUsage.used} of ${eventUsage.limit} event posts. You can still create and edit drafts. Cancel a published event from this month, upgrade your plan, or wait until ${allowanceResetDate} (UTC).`
+        : "";
   const nowForFeatured = new Date();
   const featuredMonthStart = Date.UTC(nowForFeatured.getUTCFullYear(), nowForFeatured.getUTCMonth(), 1);
   const featuredNextMonth = Date.UTC(nowForFeatured.getUTCFullYear(), nowForFeatured.getUTCMonth() + 1, 1);
@@ -401,21 +450,6 @@ export default function CreateEventScreen() {
     : !canFeature ? "Monthly featured post limit reached."
     : `${Math.max(0, eventUsage.featuredLimit - eventUsage.featuredUsed)} featured posts remaining`;
 
-
-  async function refreshEventUsage() {
-    setUsageLoading(true);
-    setUsageError("");
-    try {
-      const { data: { user }, error } = await supabase.auth.getUser();
-      if (error || !user) throw new Error(error?.message || "Sign in to continue.");
-      setEventUsage(await getMonthlyEventUsage(user.id));
-    } catch (error) {
-      setEventUsage(null);
-      setUsageError(error instanceof Error ? error.message : "Unable to load your event allowance.");
-    } finally {
-      setUsageLoading(false);
-    }
-  }
 
   // --------------------------------------------------
   // Load User / Categories / Existing Draft
@@ -431,8 +465,6 @@ export default function CreateEventScreen() {
       setOriginalFeatured(false);
       setDraftCreatedDate(null);
       setFeatured(false);
-      setEventUsage(null);
-      setUsageError("");
 
       try {
         const {
@@ -450,20 +482,6 @@ export default function CreateEventScreen() {
 
         if (!user) {
           return;
-        }
-
-        setEventUsage(null);
-        setUsageError("");
-
-        {
-          try {
-            const usage = await getMonthlyEventUsage(user.id);
-            if (!active) return;
-            setEventUsage(usage);
-          } catch (error) {
-            if (!active) return;
-            setUsageError(error instanceof Error ? error.message : "Unable to load your event allowance.");
-          }
         }
 
         const result =
@@ -864,10 +882,9 @@ export default function CreateEventScreen() {
     }
 
 
-    if (!isEditMode && creationBlocked) {
-      setError(limitReached
-        ? "You have reached your monthly event limit."
-        : "Unable to verify your monthly event allowance.");
+    // The publishing cap never blocks saving an ordinary draft.
+    if (status === "publicActive" && publicationBlocked) {
+      setError(publishBlockedReason);
       return;
     }
 
@@ -1029,11 +1046,15 @@ export default function CreateEventScreen() {
         );
       }
     } catch (saveError) {
+      console.error("Event save failed:", saveError);
       setError(
-        saveError instanceof Error
+        saveError && typeof saveError === "object" &&
+          "message" in saveError && typeof saveError.message === "string"
           ? saveError.message
-          : "Unable to save event."
+          : status === "publicActive" ? "Unable to publish event." : "Unable to save event."
       );
+      // Recheck in case another device consumed or released a slot.
+      if (status === "publicActive") void refreshEventUsage();
     } finally {
       setSaving(false);
     }
@@ -1174,43 +1195,57 @@ export default function CreateEventScreen() {
             : "Save a draft or publish when ready."}
         </Text>
 
-        {!isEditMode && (
-          <View style={styles.allowanceCard}>
-            <View style={styles.allowanceHeader}>
-              <Text style={styles.allowanceTitle}>Monthly Event Allowance</Text>
-              {eventUsage && <Text style={styles.packageBadge}>{eventUsage.packageName}</Text>}
-            </View>
+        {/* One allowance display and refresh control, at the top only. */}
+        <View style={styles.allowanceCard}>
+          <View style={styles.allowanceHeader}>
+            <Text style={styles.allowanceTitle}>Monthly Event Allowance</Text>
+            {eventUsage && <Text style={styles.packageBadge}>{eventUsage.packageName}</Text>}
+          </View>
 
-            {usageLoading ? (
-              <ActivityIndicator color={green} />
-            ) : eventUsage ? (
-              <>
-                <View style={styles.allowanceStats}>
-                  <Text style={styles.allowanceDetail}>
-                    <Text style={styles.allowanceCount}>{eventUsage.used} / {eventUsage.limit}</Text> events used
-                  </Text>
-                  <Text style={styles.allowanceDetail}>
-                    Resets {new Date(eventUsage.resetsAt).toLocaleDateString("en-US", {
-                      month: "short", day: "numeric", timeZone: "UTC",
-                    })} (UTC)
-                  </Text>
-                </View>
-                <View style={styles.allowanceTrack} accessible accessibilityLabel={`${eventUsage.used} of ${eventUsage.limit} events used`}>
-                  <View style={[styles.allowanceFill, {
-                    width: `${eventUsage.limit > 0 ? Math.min(100, 100 * eventUsage.used / eventUsage.limit) : 100}%` as `${number}%`,
-                  }]} />
-                </View>
-                {limitReached && (
-                  <Text style={styles.allowanceWarning}>
-                    You've reached your monthly limit. Upgrade your package or wait until next month to create more events.
-                  </Text>
-                )}
-              </>
-            ) : (
-              <Text style={styles.allowanceWarning}>{usageError || "Unable to verify your allowance."}</Text>
+          {usageLoading ? (
+            <ActivityIndicator color={green} accessibilityLabel="Checking allowance" />
+          ) : eventUsage ? (
+            <>
+              <View style={styles.allowanceStats}>
+                <Text style={styles.allowanceDetail}>
+                  <Text style={styles.allowanceCount}>{eventUsage.used} / {eventUsage.limit}</Text> events published
+                </Text>
+                <Text style={styles.allowanceDetail}>Resets {allowanceResetDate} (UTC)</Text>
+              </View>
+              <View style={styles.allowanceTrack} accessible accessibilityLabel={`${eventUsage.used} of ${eventUsage.limit} events published`}>
+                <View style={[styles.allowanceFill, {
+                  width: `${eventUsage.limit > 0 ? Math.min(100, 100 * eventUsage.used / eventUsage.limit) : 100}%` as `${number}%`,
+                }]} />
+              </View>
+              <Text style={styles.allowanceDetailNote}>Drafts and cancelled events do not count toward this publishing limit.</Text>
+            </>
+          ) : null}
+
+          {!!publishBlockedReason && (
+            <Text style={styles.allowanceWarning} accessibilityLiveRegion="polite">
+              {publishBlockedReason}
+            </Text>
+          )}
+          {!usageLoading && !!usageError && (
+            <Text style={styles.allowanceWarning}>{usageError}</Text>
+          )}
+          <View style={styles.allowanceActions}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ disabled: saving || usageLoading, busy: usageLoading }}
+              disabled={saving || usageLoading}
+              onPress={() => void refreshEventUsage()}
+              style={[styles.allowanceAction, (saving || usageLoading) && styles.disabledSaveButton]}
+            >
+              <Text style={styles.allowanceRetry}>{usageLoading ? "Checking..." : !eventUsage ? "Retry allowance check" : "Refresh allowance"}</Text>
+            </Pressable>
+            {!usageLoading && limitReached && (
+              <Pressable accessibilityRole="button" disabled={saving || aiGenerating} onPress={() => router.push("/packages")} style={styles.allowanceAction}>
+                <Text style={styles.allowanceRetry}>View plans</Text>
+              </Pressable>
             )}
           </View>
-        )}
+        </View>
 
         <Pressable style={styles.primary} disabled={saving || aiGenerating} onPress={() => {
           if (!eventUsage) { setAiError("Unable to verify your subscription."); return; }
@@ -1487,11 +1522,7 @@ export default function CreateEventScreen() {
             <Text style={styles.featureDescription}>Mark this event as featured.</Text>
             {eventUsage && <Text style={styles.featureAllowance}>{eventUsage.featuredUsed} / {eventUsage.featuredLimit} featured posts used</Text>}
             <Text style={styles.featureAllowance}>{featuredMessage}</Text>
-            {isEditMode && (
-              <Pressable disabled={saving || usageLoading} onPress={() => void refreshEventUsage()}>
-                <Text style={styles.allowanceRetry}>Refresh allowance</Text>
-              </Pressable>
-            )}
+
           </View>
 
           <Switch
@@ -1638,68 +1669,39 @@ export default function CreateEventScreen() {
           </Text>
         )}
 
-        {/* Save Buttons */}
-
+        {/* Save Buttons: no duplicate allowance panel here. */}
         <View style={[styles.row, styles.saveActions]}>
           {isEditMode ? (
             <Pressable
-              style={[
-                styles.primary,
-                styles.half,
-              ]}
-              disabled={
-                saving || aiGenerating || !!photoToCrop
-              }
-              onPress={() =>
-                void save("drafted")
-              }
+              style={[styles.primary, styles.half, draftSaveDisabled && styles.disabledSaveButton]}
+              disabled={draftSaveDisabled}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: draftSaveDisabled, busy: saving }}
+              onPress={() => void save("drafted")}
             >
-              <Text style={styles.primaryText}>
-                {saving
-                  ? "Saving..."
-                  : "Save Changes"}
-              </Text>
+              <Text style={styles.primaryText}>{saving ? "Saving..." : "Save Changes"}</Text>
             </Pressable>
           ) : (
             <>
               <Pressable
-                style={[
-                  styles.draft,
-                  styles.half,
-                  creationBlocked && styles.disabledSaveButton,
-                ]}
-                disabled={
-                  saving || aiGenerating || !!photoToCrop || creationBlocked
-                }
-                onPress={() =>
-                  void save("drafted")
-                }
+                style={[styles.draft, styles.half, draftSaveDisabled && styles.disabledSaveButton]}
+                disabled={draftSaveDisabled}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: draftSaveDisabled, busy: saving }}
+                onPress={() => void save("drafted")}
               >
-                <Text style={styles.draftText}>
-                  {saving
-                    ? "Saving..."
-                    : "Save as Draft"}
-                </Text>
+                <Text style={styles.draftText}>{saving ? "Saving..." : "Save as Draft"}</Text>
               </Pressable>
 
               <Pressable
-                style={[
-                  styles.primary,
-                  styles.half,
-                  creationBlocked && styles.disabledSaveButton,
-                ]}
-                disabled={
-                  saving || aiGenerating || !!photoToCrop || creationBlocked
-                }
-                onPress={() =>
-                  void save("publicActive")
-                }
+                style={[styles.primary, styles.half, publishDisabled && styles.disabledSaveButton]}
+                disabled={publishDisabled}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: publishDisabled, busy: saving || usageLoading || aiGenerating }}
+                accessibilityHint={publicationBlocked ? publishBlockedReason : undefined}
+                onPress={() => void save("publicActive")}
               >
-                <Text style={styles.primaryText}>
-                  {saving
-                    ? "Saving..."
-                    : "Publish Event"}
-                </Text>
+                <Text style={styles.primaryText}>{publishButtonLabel}</Text>
               </Pressable>
             </>
           )}
@@ -1767,7 +1769,10 @@ const styles = StyleSheet.create({
   allowanceTrack: { height: 7, borderRadius: 20, overflow: "hidden", backgroundColor: "#E1E9E2" },
   allowanceFill: { height: "100%", borderRadius: 20, backgroundColor: "#438B61" },
   allowanceWarning: { color: "#9C5A27", fontSize: 12, lineHeight: 18, marginTop: 10 },
-  allowanceRetry: { color: green, fontSize: 12, fontWeight: "700", marginTop: 12 },
+  allowanceDetailNote: { color: "#637568", fontSize: 12, lineHeight: 18, marginTop: 10 },
+  allowanceActions: { flexDirection: "row", flexWrap: "wrap", gap: 16, marginTop: 4 },
+  allowanceAction: { minHeight: 44, justifyContent: "center" },
+  allowanceRetry: { color: green, fontSize: 12, fontWeight: "700" },
   disabledSaveButton: { opacity: 0.45 },
   screen: {
     flex: 1,
@@ -2028,6 +2033,7 @@ const styles = StyleSheet.create({
 
   saveActions: {
     marginTop: 8,
+    alignItems: "stretch",
   },
 
   // --------------------------------------------------
@@ -2076,6 +2082,7 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 14,
     fontWeight: "700",
+    textAlign: "center",
   },
   draft: {
     backgroundColor: "#E5EADF",
@@ -2091,6 +2098,7 @@ const styles = StyleSheet.create({
     color: "#2F5B35",
     fontWeight: "700",
     fontSize: 14,
+    textAlign: "center",
   },
   cancel: {
     color: green,

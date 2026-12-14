@@ -848,3 +848,52 @@
   gap: 12px;
   margin-top: 16px;
 }
+
+/* Event Area Location Picker */
+
+.eventAreaPicker {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+
+.eventAreaPicker > div {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 24px !important;
+}
+
+.eventAreaPicker label {
+  color: #172033 !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  margin-bottom: 12px !important;
+}
+
+.eventAreaPicker input,
+.eventAreaPicker select {
+  min-height: 58px;
+  padding: 14px 18px !important;
+  border: 1px solid #CFD6CB !important;
+  border-radius: 16px !important;
+  background: #FFFFFF !important;
+  font-size: 16px !important;
+  color: #172033 !important;
+}
+
+.eventAreaPicker input:disabled,
+.eventAreaPicker select:disabled {
+  background: #F5F7F3 !important;
+  cursor: not-allowed;
+}
+
+.eventAreaPicker > p {
+  margin-top: 8px;
+}
+
+@media (max-width: 700px) {
+  .eventAreaPicker > div {
+    grid-template-columns: 1fr;
+    gap: 16px !important;
+  }
+}
