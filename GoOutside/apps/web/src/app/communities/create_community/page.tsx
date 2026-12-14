@@ -7,6 +7,7 @@
 
 // React
 import {
+  Suspense,
   useEffect,
   useRef,
   useState,
@@ -118,7 +119,7 @@ type CommunityEditRecord = {
 // Component
 // ==================================================
 
-export default function CreateCommunityPage() {
+function CreateCommunityContent() {
   // --------------------------------------------------
   // Navigation
   // --------------------------------------------------
@@ -1673,5 +1674,13 @@ export default function CreateCommunityPage() {
         </div>
       )}
     </main>
+  );
+}
+
+export default function CreateCommunityPage() {
+  return (
+    <Suspense fallback={<p>Loading community form...</p>}>
+      <CreateCommunityContent />
+    </Suspense>
   );
 }
